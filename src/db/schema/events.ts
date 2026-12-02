@@ -15,7 +15,8 @@
  * `docs/ARCHITECTURE.md` §2 ("Ownership is a column on every user-owned table
  * (`owner_user_id`) and is always part of the query predicate"), §3 ("All
  * timestamps stored UTC in ISO-8601 `TEXT`"; "Indexes declared explicitly with
- * the query patterns they serve").
+ * the query patterns they serve"), `docs/adr/0002-recurrence-expansion.md`
+ * decisions 1 and 2.
  */
 import { sql } from "drizzle-orm";
 import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
@@ -104,6 +105,77 @@ export const events = sqliteTable(
       sql`"color" is null or "color" glob '#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]'`,
     ),
     check("events_timezone_chk", sql`length("timezone") between 1 and 64`),
+  ],
+);
+
+/**
+ * The recurrence rule of one event (ADR-0002 decision 1: store a rule and a
+ * zone, expand later).
+ *
+ * One row per series row, keyed by `event_id`: the rule belongs to the event,
+ * so deleting the event must delete the rule, and a second rule on one row
+ * would mean two series from one anchor. `rule` holds the RFC 9048 RRULE *value*
+ * — the text `rrule`'s own `ruleText()` produces — and `timezone` is the IANA
+ * zone the ADR requires stored beside it.
+ *
+ * The CHECK is the ADR's column grammar, so a hand-written row cannot smuggle
+ * something the engine would silently ignore: `FREQ=` first, bounded length,
+ * no `DTSTART` (that is `events.start_at`), no colon in the value (a
+ * parameterised property would parse as a nested value), no newline (two
+ * statements in one column). `EXDATE` is permitted here because it belongs to
+ * the grammar `rrule` reads; this repository writes cancellations to
+ * `event_occurrence_exceptions` instead, so they stay queryable.
+ */
+export const event_recurrence_rules = sqliteTable(
+  "event_recurrence_rules",
+  {
+    eventId: text("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" })
+      .primaryKey(),
+    rule: text("rule").notNull(),
+    timezone: text("timezone").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  // No table-level constraints reference the columns by name here, so the
+  // callback takes no parameter.
+  () => [
+    check(
+      "recurrence_rule_shape_chk",
+      sql`"rule" glob 'FREQ=*' and length("rule") between 1 and 500`,
+    ),
+    check("recurrence_timezone_chk", sql`length("timezone") between 1 and 64`),
+  ],
+);
+
+/**
+ * A cancelled occurrence of a series row (ADR-0002 decision 2).
+ *
+ * Keyed by the *wall stamp* — `YYYY-MM-DDTHH:MM:SS`, no offset — because that
+ * is what a person points at when they say "not this one": the date on the
+ * calendar, not an instant that moves with the zone. The CHECK pins that shape
+ * so a stored stamp cannot be reinterpreted later; the unique index is the
+ * "one row per (event_id, wall)" contract, and the pair index is the read path
+ * expansion needs before it expands anything ("this series' cancellations").
+ */
+export const event_occurrence_exceptions = sqliteTable(
+  "event_occurrence_exceptions",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    wall: text("wall").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    index("event_occurrence_exceptions_event_idx").on(table.eventId, table.wall),
+    uniqueIndex("event_occurrence_exceptions_event_wall_unq").on(table.eventId, table.wall),
+    check(
+      "exception_wall_shape_chk",
+      sql`"wall" glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]'`,
+    ),
   ],
 );
 

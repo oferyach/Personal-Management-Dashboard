@@ -9,6 +9,7 @@ import {
 import { getI18n } from "@/i18n/requestLocale";
 import { LOCALES } from "@/i18n/locales";
 import { readPreferences } from "@/lib/preferences";
+import { HOLIDAY_CATEGORIES } from "@/lib/holidays";
 import { can } from "@/lib/rbac";
 import { requirePageUser } from "@/lib/requestAuth";
 import { saveProfileAction } from "../actions";
@@ -188,8 +189,53 @@ export default async function ProfilePage({
                 options={intervalOptions}
               />
             </div>
+          </form>
+        </SectionCard>
+
+        {/* Holiday settings */}
+        <SectionCard title={p.holidaysSection} body={p.holidaysSubtitle}>
+          <form action={saveProfileAction} className="space-y-4">
+            <div className="space-y-3">
+              {HOLIDAY_CATEGORIES.map((cat) => {
+                const isChecked = prefs.holidayCategories.includes(cat.id);
+                const color = prefs.holidayColors[cat.id] ?? cat.defaultColor;
+                const label = locale === "he" ? cat.labelHe : cat.label;
+
+                return (
+                  <div key={cat.id} className="flex items-center justify-between gap-4">
+                    <label className="flex items-center gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        name={`holidayCategories_${cat.id}`}
+                        value="on"
+                        defaultChecked={isChecked}
+                        disabled={!mayEdit}
+                        className="h-4 w-4 rounded border-border text-accent focus:ring-accent"
+                      />
+                      <span className={mayEdit ? "" : "text-muted-foreground"}>
+                        {label}
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        name={`holidayColor_${cat.id}`}
+                        defaultValue={color}
+                        disabled={!mayEdit}
+                        className="h-8 w-12 cursor-pointer rounded border border-border disabled:opacity-60"
+                        aria-label={`${p.holidayColor} — ${label}`}
+                      />
+                      <span className="ltr-island font-mono text-xs text-muted-foreground" dir="ltr">
+                        {color}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
 
             {mayEdit ? <SubmitButton label={dict.common.save} /> : null}
+            {!mayEdit ? <p className="text-muted-foreground text-sm">{p.readOnlyHint}</p> : null}
             {!mayEdit ? <p className="text-muted-foreground text-sm">{p.readOnlyHint}</p> : null}
           </form>
         </SectionCard>

@@ -87,10 +87,9 @@
 /*
  * Phase 1 app shell (spec §4 navigation).
  *
- * The sidebar collapse and the mobile menu are real checkboxes: they work with
- * keyboard only, need no JavaScript, and are testable from Playwright. Because the
- * grid follows the writing direction, the sidebar sits on the inline-start edge —
- * the right side in Hebrew, the left side in English — without a second stylesheet.
+ * Hamburger toggle visible everywhere. Sidebar icon-only by default on desktop.
+ * Click hamburger to expand/collapse — no hover expansion.
+ * Selected item uses left border accent (no background color change).
  */
 .pmd-shell {
   display: grid;
@@ -104,45 +103,131 @@
 
 .pmd-nav-toggle {
   display: inline-flex;
+  align-items: center;
 }
 
-.pmd-collapse-toggle {
-  display: none;
+/* Hide the checkbox input */
+.pmd-toggle-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-.pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-nav {
+/* Hamburger icon lines — always 3 lines */
+.pmd-hamburger {
   display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 18px;
+  height: 16px;
+  justify-content: center;
+}
+
+.pmd-hamburger span {
+  display: block;
+  width: 100%;
+  height: 2px;
+  background-color: currentColor;
+  border-radius: 1px;
+}
+
+/* Mobile: sidebar overlay when hamburger checked */
+@media (max-width: 47.99rem) {
+  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-nav {
+    display: flex;
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inset-block-end: 0;
+    z-index: 50;
+    width: 15rem;
+    box-shadow: 4px 0 12px rgba(0, 0, 0, 0.15);
+  }
 }
 
 @media (min-width: 48rem) {
+  /* Desktop: sidebar icon-only by default */
   .pmd-shell {
-    grid-template-columns: 15rem minmax(0, 1fr);
+    grid-template-columns: 3.75rem minmax(0, 1fr);
   }
 
   .pmd-nav {
     display: flex;
+    width: 3.75rem;
+    overflow: hidden;
+    position: sticky;
+    inset-block-start: 0;
+    inset-block-end: 0;
   }
 
+  /* Hide labels and bottom section when collapsed */
+  .pmd-nav-label,
+  .pmd-sidebar-footer {
+    opacity: 0;
+    pointer-events: none;
+    height: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    overflow: hidden;
+  }
+
+  /* Push menu items down to avoid hamburger overlap */
+  .pmd-nav > nav {
+    padding-block-start: 3rem;
+  }
+
+  /* Center icon in collapsed state */
+  .pmd-nav-item {
+    justify-content: center;
+    padding-inline-start: 0;
+    padding-inline-end: 0;
+    border-inline-start: 2px solid transparent;
+  }
+
+  /* Selected item: left border accent */
+  .pmd-nav-item.pmd-nav-active {
+    border-inline-start: 2px solid var(--color-accent);
+  }
+
+  /* Hamburger visible on desktop — always on top */
   .pmd-nav-toggle {
-    display: none;
-  }
-
-  .pmd-collapse-toggle {
     display: inline-flex;
+    position: fixed;
+    inset-block-start: 0.75rem;
+    inset-inline-start: 0.75rem;
+    z-index: 100;
   }
 
+  /* Expanded sidebar */
   .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell {
     grid-template-columns: 15rem minmax(0, 1fr);
   }
 
-  .pmd-collapse-toggle:has(#pmd-collapse-toggle:checked) ~ .pmd-shell {
-    grid-template-columns: 3.75rem minmax(0, 1fr);
+  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-nav {
+    width: 15rem;
   }
 
-  .pmd-collapse-toggle:has(#pmd-collapse-toggle:checked) ~ .pmd-shell .pmd-nav-label,
-  .pmd-collapse-toggle:has(#pmd-collapse-toggle:checked) ~ .pmd-shell .pmd-nav-heading,
-  .pmd-collapse-toggle:has(#pmd-collapse-toggle:checked) ~ .pmd-shell .pmd-account-name {
-    display: none;
+  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-nav-label,
+  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-sidebar-footer {
+    opacity: 1;
+    pointer-events: auto;
+    height: auto;
+    margin: unset;
+    padding: unset;
+    border: unset;
+  }
+
+  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-nav-item {
+    justify-content: flex-start;
+    padding-inline-start: 0.75rem;
+    padding-inline-end: 0.75rem;
   }
 }
 

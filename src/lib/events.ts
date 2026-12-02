@@ -524,6 +524,8 @@ export async function updateEvent(actor: Actor, input: EventUpdate): Promise<Eve
     isAllDay = time.isAllDay;
   }
 
+  const nextTimezone =
+    input.timezone === undefined ? row.timezone : requireTimezone(input.timezone);
   const stamp = new Date(Math.max(Date.now(), Date.parse(expected) + 1)).toISOString();
   const [updated] = await getDb()
     .update(events)
@@ -534,7 +536,7 @@ export async function updateEvent(actor: Actor, input: EventUpdate): Promise<Eve
       startAt,
       endAt,
       isAllDay,
-      timezone: input.timezone === undefined ? row.timezone : requireTimezone(input.timezone),
+      timezone: nextTimezone,
       status: input.status === undefined ? row.status : requireStatus(input.status),
       category: input.category === undefined ? row.category : categoryOf(input.category),
       color: input.color === undefined ? row.color : requireColor(input.color),
@@ -549,6 +551,11 @@ export async function updateEvent(actor: Actor, input: EventUpdate): Promise<Eve
       "This event changed since it was read; re-read it and retry.",
     );
   }
+
+  // A stored recurrence rule keeps a copy of the zone it is read in (ADR-0002
+  // decision 1). The event row is the single source of a zone and the recurrence
+  // service owns that table, so nothing is written here: reading the rule notices
+  // a copy that lags this change and repairs it on the only path that reads it.
 
   const changedFields = [
     ["title", input.title],
@@ -1043,9 +1050,11 @@ export async function listEventParticipants(
 /**
  * Resolve an event id through the actor's view, raising `not_found` for both a
  * missing id and one that exists but is invisible. Shared by the participant and
- * tag writes so none of them can be used as an existence oracle.
+ * tag writes so none of them can be used as an existence oracle. Exported for
+ * the recurrence service, which must resolve the same way: a rule id is only
+ * ever meaningful through the event it hangs off.
  */
-async function visibleEventOrThrow(actor: Actor, eventId: unknown): Promise<EventRow> {
+export async function visibleEventOrThrow(actor: Actor, eventId: unknown): Promise<EventRow> {
   const view = await eventView(actor);
   if (view.kind === "none") {
     await authorize(actor, "calendar.view.own");
