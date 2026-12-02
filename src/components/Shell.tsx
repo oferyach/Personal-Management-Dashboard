@@ -2,11 +2,26 @@ import Link from "next/link";
 
 import type { Dictionary } from "@/i18n/dictionaries/types";
 import type { Locale } from "@/i18n/locales";
-import { LanguageToggle } from "@/i18n/LanguageToggle";
+import { LanguageDropdown } from "@/i18n/LanguageDropdown";
 import { signOutAction } from "@/app/(shell)/actions";
 import type { RoleKey } from "@/db/schema/identity";
 import { isDestinationActive, NAV_DESTINATIONS, type NavKey } from "@/lib/roadmap";
 import type { AuthenticatedUser } from "@/lib/sessions";
+
+// Icon mapping for navigation items
+const NAV_ICONS: Record<NavKey, string> = {
+  dashboard: "🏠",
+  calendar: "📅",
+  tasks: "✅",
+  projects: "📁",
+  assets: "📎",
+  onedrive: "☁️",
+  notifications: "🔔",
+  activity: "📊",
+  usersRoles: "👥",
+  settings: "⚙️",
+  profile: "👤",
+};
 
 /**
  * The Phase 1 app shell (work item 1.8).
@@ -54,20 +69,19 @@ export function Shell({
         {s.skipToContent}
       </a>
 
-      {/* JS-free toggles. They must precede .pmd-shell so the CSS sibling rules apply. */}
-      <label className="pmd-nav-toggle border-border bg-card rounded-(--radius-card) border px-3 py-2 text-sm">
+      {/* Hamburger toggle — visible on all screen sizes */}
+      <label className="pmd-nav-toggle border-border bg-card rounded-(--radius-card) border px-3 py-2 text-sm cursor-pointer">
         <input
           type="checkbox"
           id="pmd-nav-toggle"
-          className="me-2"
-          aria-controls="pmd-sidebar"
+          className="pmd-toggle-input"
           aria-label={s.openMenu}
         />
-        {s.openMenu}
-      </label>
-      <label className="pmd-collapse-toggle border-border bg-card rounded-(--radius-card) border px-2 py-1 text-xs">
-        <input type="checkbox" id="pmd-collapse-toggle" className="me-2" />
-        <span className="pmd-nav-label">{s.collapseMenu}</span>
+        <span className="pmd-hamburger" aria-hidden="true">
+          <span></span>
+          <span></span>
+          <span></span>
+        </span>
       </label>
 
       <div className="pmd-shell">
@@ -75,31 +89,25 @@ export function Shell({
           id="pmd-sidebar"
           className="pmd-nav border-border bg-card flex flex-col gap-4 border-e p-4"
         >
-          <div className="flex items-center justify-between gap-2">
-            <Link href="/" className="text-foreground text-base font-semibold tracking-tight">
-              {dict.app.name}
-            </Link>
-          </div>
-
           <nav aria-label={dict.nav.heading}>
-            <h2 className="text-muted-foreground pmd-nav-heading text-xs font-semibold tracking-wide uppercase">
-              {dict.nav.heading}
-            </h2>
-            <ul className="mt-2 flex flex-col gap-1">
+            <ul className="flex flex-col gap-1">
               {items.map((dest) => {
                 const active = isDestinationActive(dest, pathname);
+                const icon = NAV_ICONS[dest.key] ?? "📌";
                 return (
                   <li key={dest.key}>
                     <Link
                       href={dest.path}
                       aria-current={active ? "page" : undefined}
-                      className={`rounded-(--radius-card) px-3 py-2 text-sm ${
+                      className={`pmd-nav-item flex items-center gap-3 rounded-(--radius-card) px-3 py-2 text-sm ${
                         active
-                          ? "bg-accent/15 text-accent font-semibold"
+                          ? "pmd-nav-active text-accent font-semibold"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
+                      title={dict.nav[dest.key] as string}
                     >
-                      {dict.nav[dest.key]}
+                      <span className="text-lg">{icon}</span>
+                      <span className="pmd-nav-label whitespace-nowrap">{dict.nav[dest.key]}</span>
                     </Link>
                   </li>
                 );
@@ -107,7 +115,7 @@ export function Shell({
             </ul>
           </nav>
 
-          <div className="border-border mt-auto border-t pt-3 text-sm">
+          <div className="pmd-sidebar-footer border-border mt-auto border-t pt-3 text-sm">
             <p className="text-muted-foreground text-xs">{s.signedInAs}</p>
             <p className="text-foreground pmd-account-name font-medium">
               {user.name ?? user.email}
@@ -130,18 +138,18 @@ export function Shell({
                 {dict.auth.signOut}
               </button>
             </form>
-            <div className="mt-3">
-              <LanguageToggle locale={locale} dict={dict} nextPath={pathname} />
-            </div>
           </div>
         </aside>
 
         <div className="flex min-w-0 flex-col">
-          <header className="border-border bg-card flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
+          <header className="border-border bg-card flex items-center justify-between border-b px-5 py-3">
             <p className="text-muted-foreground text-sm">{dict.app.name}</p>
-            <p className="text-muted-foreground text-sm" dir="ltr">
-              {user.email}
-            </p>
+            <div className="flex items-center gap-3">
+              <p className="text-muted-foreground text-sm" dir="ltr">
+                {user.email}
+              </p>
+              <LanguageDropdown locale={locale} nextPath={pathname} />
+            </div>
           </header>
 
           {securityState !== "ok" ? (

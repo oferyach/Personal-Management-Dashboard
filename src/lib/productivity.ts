@@ -153,7 +153,15 @@ export type ProductivityErrorReason =
   // table cannot express (an unknown status, a non-string category or location).
   | "invalid_query"
   | "query_too_long"
-  | "invalid_filter";
+  | "invalid_filter"
+  // Recurrence input (packet 2F). `invalid_recurrence` is a rule the engine will
+  // not accept (unknown property, unknown frequency, unbounded series, `EXDATE`
+  // smuggled into the text), `invalid_wall` a cancellation stamp that is not a
+  // bare local date-time. A series that cannot be expanded is *not* an error:
+  // `listOccurrences` reports it as `status: "invalid"` with the engine's own
+  // reason, because the event itself is still real and still listable.
+  | "invalid_recurrence"
+  | "invalid_wall";
 
 export class ProductivityError extends Error {
   readonly reason: ProductivityErrorReason;

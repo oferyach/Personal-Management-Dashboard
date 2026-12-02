@@ -114,6 +114,10 @@ export const user_preferences = sqliteTable("user_preferences", {
    * enum in this table.
    */
   theme: text("theme").notNull().default("system"),
+  /** JSON array of holiday category ids to display: ["israeli", "general", "observances"]. */
+  holidayCategories: text("holiday_categories").notNull().default("[]"),
+  /** JSON object mapping category id to display color: {"israeli": "#6366f1", "general": "#f59e0b"}. */
+  holidayColors: text("holiday_colors").notNull().default("{}"),
   updatedAt: text("updated_at").notNull(),
 });
 

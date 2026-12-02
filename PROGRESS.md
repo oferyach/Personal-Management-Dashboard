@@ -80,6 +80,20 @@ Updated at each gate. IDs match `docs/PLAN.md`.
 
 ## Log (append-only, newest first)
 
+### 2026-11-26 — Packet 2F in progress: recurrence persistence and reads
+
+**Scope as written in the roadmap:** "Add `event_recurrence_rules` and `event_occurrence_exceptions`. Extend event create/read APIs to store a rule and expand occurrences only inside a required query window. Keep the series row separate from virtual occurrences." Test migration upgrade, series isolation, bounded queries, exception application, participant visibility, stable keys across repeated reads.
+
+**Status: IN PROGRESS, not committed as complete.** The persistence layer and the service-level reads exist; the packet's API and form clauses do not (see finding F-02 in `docs/PHASE_2A_2F_CODE_REVIEW.md`).
+
+**What exists.** `src/db/schema/events.ts` declares both tables: `event_recurrence_rules` (`event_id` primary key + FK → `events` ON DELETE cascade, `rule`, `timezone`, `created_at`/`updated_at`, CHECKs on rule shape/length and timezone length) and `event_occurrence_exceptions` (`id`, `event_id` FK cascade, `wall`, `created_at`, a CHECK glob pinning a bare local date-time, a UNIQUE `(event_id, wall)` index and a `(event_id, wall)` read index). The upgrade path is `drizzle/0004_phase2f_recurrence.sql` + `drizzle/meta/0004_snapshot.json` + a `_journal.json` entry; `tests/integration/migrationUpgrade.test.ts` now expects five applied migrations and both tables, and `authSpike.test.ts`'s table list was extended. `src/lib/productivity.ts` adds the `invalid_recurrence` and `invalid_wall` reason codes. `src/lib/events.ts` exports `visibleEventOrThrow` so a rule id resolves exactly like an event id (no existence oracle) and notes where a zone change meets a rule's zone copy.
+
+**The service** is `src/lib/recurrenceService.ts`: `setRecurrence` / `getRecurrence` / `clearRecurrence` / `cancelOccurrence` / `restoreOccurrence` / `listOccurrences`, all actor-scoped, all resolving through `visibleEventOrThrow`. `listOccurrences(actor, { eventId, from, to })` requires both window ends, so expansion is bounded by the caller's window; the engine's `MAX_SERIES_OCCURRENCES` (730) caps a series and reports `status: "truncated"` with `dropped`, and a rule the engine rejects yields `status: "invalid"` with the engine's own reason rather than an error, because the event is still real and still listable. Nothing from expansion is persisted — the only rows are the rule and its exception walls.
+
+**Gate at the time of writing:** `typecheck` and `lint` clean; unit **121 passed (13 files)** — 2F adds no pure-logic unit surface, the engine belongs to 2E; integration **101 passed (15 files)**, +14 in `tests/integration/recurrenceService.test.ts`; full `vitest run` **222 passed (28 files)**; `npm run build` exit 0; Playwright **67 passed / 3 skipped** (no route or UI changed). `format:check` **failed on `PROGRESS.md`** until this entry was rewritten; recorded rather than glossed over.
+
+**Not done:** `/api/v1/events*` does not accept or return a rule, `/api/v1/events/agenda` returns series rows without expansion, and there is no event form yet (2D's UI was skipped), so the packet's "recurrence fields in the existing form" clause has nothing to attach to. Review findings F-10…F-17 apply to this code and are scheduled for repair packet R3.
+
 ### 2026-11-25 — Packet 2E implemented: pure recurrence engine + ADR-0002
 
 **Scope as written in the roadmap:** "Install and pin the recurrence dependency only here. Write an ADR defining canonical RRULE storage, occurrence key, inclusivity, timezone/DST behavior, `COUNT`/`UNTIL`, `EXDATE`, and bounded expansion. Implement a pure module with no database or UI." No table, no route, no UI — persistence is 2F.

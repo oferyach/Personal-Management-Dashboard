@@ -107,6 +107,20 @@ export async function saveProfileAction(formData: FormData): Promise<never> {
         .map((value) => Number(value))
         .filter((value) => ALLOWED_REMINDER_OFFSETS.includes(value));
 
+    // Parse holiday categories
+    const holidayCategories: string[] = [];
+    for (const catId of ["israeli", "general", "observances"]) {
+      const checked = formData.get(`holidayCategories_${catId}`);
+      if (checked === "on") holidayCategories.push(catId);
+    }
+
+    // Parse holiday colors
+    const holidayColors: Record<string, string> = {};
+    for (const catId of ["israeli", "general", "observances"]) {
+      const color = formValue(formData, `holidayColor_${catId}`);
+      if (/^#[0-9a-f]{6}$/i.test(color)) holidayColors[catId] = color;
+    }
+
     savePreferences(ctx.user.id, {
       language: rawLanguage === "" ? null : (rawLanguage as Locale),
       timezone: formValue(formData, "timezone") || undefined,
@@ -120,6 +134,8 @@ export async function saveProfileAction(formData: FormData): Promise<never> {
       defaultCalendarReminderOffsets: formData.has("defaultCalendarReminderOffsets")
         ? offsets("defaultCalendarReminderOffsets")
         : undefined,
+      holidayCategories: holidayCategories.length > 0 ? holidayCategories : undefined,
+      holidayColors: Object.keys(holidayColors).length > 0 ? holidayColors : undefined,
     });
 
     const name = formValue(formData, "name");

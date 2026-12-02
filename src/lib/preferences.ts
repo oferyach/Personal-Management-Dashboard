@@ -20,6 +20,8 @@ export interface Preferences {
   defaultTaskReminderOffsets: number[];
   defaultCalendarReminderOffsets: number[];
   theme: Theme;
+  holidayCategories: string[];
+  holidayColors: Record<string, string>;
   updatedAt: string | null;
 }
 
@@ -32,6 +34,32 @@ export function isTheme(value: unknown): value is Theme {
 }
 
 const REMINDER_OFFSETS = [15, 60, 1440] as const;
+
+function parseCategories(value: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === "string" && item.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function parseColors(value: string): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed !== "object" || parsed === null) return {};
+    const result: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof k === "string" && typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) {
+        result[k] = v;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
 
 function offsets(value: string): number[] {
   try {
@@ -61,6 +89,8 @@ export function readPreferences(userId: string): Preferences {
       defaultTaskReminderOffsets: [15, 60],
       defaultCalendarReminderOffsets: [15, 60],
       theme: "system",
+      holidayCategories: ["israeli"],
+      holidayColors: { israeli: "#6366f1", general: "#f59e0b", observances: "#10b981" },
       updatedAt: null,
     };
   }
@@ -74,6 +104,8 @@ export function readPreferences(userId: string): Preferences {
     defaultTaskReminderOffsets: offsets(row.defaultTaskReminderOffsets),
     defaultCalendarReminderOffsets: offsets(row.defaultCalendarReminderOffsets),
     theme: isTheme(row.theme) ? row.theme : "system",
+    holidayCategories: parseCategories(row.holidayCategories),
+    holidayColors: parseColors(row.holidayColors),
     updatedAt: row.updatedAt,
   };
 }
@@ -87,6 +119,8 @@ export interface PreferencesInput {
   defaultTaskReminderOffsets?: number[];
   defaultCalendarReminderOffsets?: number[];
   theme?: Theme;
+  holidayCategories?: string[];
+  holidayColors?: Record<string, string>;
 }
 
 export class PreferenceError extends Error {
@@ -158,6 +192,12 @@ export function savePreferences(userId: string, input: PreferencesInput): Prefer
       "calendar reminders",
     ),
     theme: input.theme ?? current.theme,
+    holidayCategories: input.holidayCategories !== undefined
+      ? JSON.stringify([...new Set(input.holidayCategories)])
+      : current.holidayCategories,
+    holidayColors: input.holidayColors !== undefined
+      ? JSON.stringify(input.holidayColors)
+      : current.holidayColors,
     updatedAt: now,
   };
 

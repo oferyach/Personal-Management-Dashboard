@@ -31,6 +31,9 @@ export const NOTICES = [
   "cannot_modify_self",
   "last_privileged_account",
   "account_deactivated",
+  "event_created",
+  "event_updated",
+  "event_deleted",
   "failed",
 ] as const;
 
