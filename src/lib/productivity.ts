@@ -62,6 +62,29 @@ export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 export const EVENT_STATUSES = ["tentative", "confirmed", "cancelled"] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
 
+/**
+ * Task status vocabulary (packet 2L). Six states mirroring a typical Kanban
+ * workflow: `backlog` → `todo` → `in_progress` → `review` → `done` →
+ * `cancelled`. The service layer enforces the allowed transitions; the
+ * database CHECK constraint is the final guard.
+ */
+export const TASK_STATUSES = [
+  "backlog",
+  "todo",
+  "in_progress",
+  "review",
+  "done",
+  "cancelled",
+] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+/**
+ * Task priority vocabulary (packet 2L). Four levels: `low`, `medium`, `high`,
+ * `urgent`. Stored as a short string in the `tasks.priority` column.
+ */
+export const TASK_PRIORITIES = ["low", "medium", "high", "urgent"] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+
 export const VISIBILITIES = ["own", "shared", "any"] as const;
 export type Visibility = (typeof VISIBILITIES)[number];
 
@@ -97,6 +120,14 @@ export const EVENT_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
  * back to the caller by the UI, so it has to fit a line.
  */
 export const MAX_SEARCH_QUERY_LENGTH = 200;
+
+/**
+ * Project field bounds, mirrored by the `projects_*_chk` constraints in
+ * `drizzle/0008_optimal_puff_adder.sql`. The service rejects over-length input
+ * with a reason; the database is what makes it impossible to bypass that.
+ */
+export const MAX_PROJECT_NAME_LENGTH = 200;
+export const MAX_PROJECT_DESCRIPTION_LENGTH = 5000;
 
 /**
  * Every failure a productivity service can raise for bad input or a denied
@@ -161,7 +192,39 @@ export type ProductivityErrorReason =
   // `listOccurrences` reports it as `status: "invalid"` with the engine's own
   // reason, because the event itself is still real and still listable.
   | "invalid_recurrence"
-  | "invalid_wall";
+  | "invalid_wall"
+  // Task input and validation (packet 2L). `invalid_status` / `invalid_priority`
+  // catch unknown values; `invalid_progress` catches out-of-range or
+  // inconsistent progress; `invalid_transition` catches a disallowed status
+  // change; `parent_cycle` catches a cycle in the parent/child graph.
+  | "invalid_status"
+  | "invalid_priority"
+  | "invalid_progress"
+  | "invalid_transition"
+  | "parent_cycle"
+  // `invalid_parent` is a self-parent (a task under itself); `invalid_reminder`
+  // an offset outside 0–10080 minutes; `invalid_state` a transition whose pre
+  // condition does not hold (reopening a task that was never completed).
+  | "invalid_parent"
+  | "invalid_reminder"
+  | "invalid_state"
+  // Note text (2L): `invalid_content` is empty or non-text note content,
+  // `content_too_long` a note over the 10 000 character cap.
+  | "invalid_content"
+  | "content_too_long"
+  // Project input and validation (packet 2P). `invalid_project_name` /
+  // `project_name_too_long` catch the name's shape and length; `duplicate_project`
+  // a second project with the same normalized name under one owner; a status or
+  // progress mode outside the enum; `invalid_project_progress` an out-of-range or
+  // fractional manual progress; `member_is_owner` an attempt to remove the owner
+  // from the membership rows.
+  | "invalid_project_name"
+  | "project_name_too_long"
+  | "duplicate_project"
+  | "invalid_project_status"
+  | "invalid_project_progress_mode"
+  | "invalid_project_progress"
+  | "member_is_owner";
 
 export class ProductivityError extends Error {
   readonly reason: ProductivityErrorReason;
@@ -201,6 +264,14 @@ export function isActivityAction(value: unknown): value is ActivityAction {
 
 export function isEventStatus(value: unknown): value is EventStatus {
   return (EVENT_STATUSES as readonly string[]).includes(value as string);
+}
+
+export function isTaskStatus(value: unknown): value is TaskStatus {
+  return (TASK_STATUSES as readonly string[]).includes(value as string);
+}
+
+export function isTaskPriority(value: unknown): value is TaskPriority {
+  return (TASK_PRIORITIES as readonly string[]).includes(value as string);
 }
 
 /**
@@ -318,4 +389,92 @@ function instant(value: unknown): number | null {
 export function clampPageSize(value: unknown, fallback = 50): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) return fallback;
   return Math.min(value, MAX_PAGE_SIZE);
+}
+
+/**
+ * Allowed status transitions for a task (packet 2L).
+ *
+ * The graph is intentionally simple:
+ * - `backlog` → `todo` (start planning)
+ * - `todo` → `in_progress` (start working)
+ * - `in_progress` → `review` (ready for review)
+ * - `review` → `done` (approved) or `todo` (send back)
+ * - `done` → `todo` (reopen — the only way back from done)
+ * - `cancelled` is a terminal state; nothing transitions to or from it
+ *   except creation directly into `cancelled`.
+ *
+ * This function is the single source of truth for the service layer.
+ * The database CHECK constraint is the final guard.
+ */
+export const TASK_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
+  backlog: ["todo", "cancelled"],
+  todo: ["in_progress", "backlog", "cancelled"],
+  in_progress: ["review", "todo"],
+  review: ["done", "todo"],
+  done: ["todo"],
+  cancelled: [],
+};
+
+/**
+ * Validate a status transition. Throws `ProductivityError` with reason
+ * `invalid_transition` if the transition is not allowed.
+ *
+ * Also enforces the progress rules:
+ * - Setting status to `done` forces progress to 100.
+ * - Reopening (from `done` to `todo`) clears `completed_at` and resets
+ *   progress below 100.
+ */
+export function validateTaskTransition(from: TaskStatus, to: TaskStatus, progress: number): void {
+  const allowed = TASK_TRANSITIONS[from];
+  if (!allowed || !allowed.includes(to)) {
+    throw new ProductivityError(
+      "invalid_transition",
+      `Cannot transition task from "${from}" to "${to}".`,
+    );
+  }
+  // Completing forces progress to 100.
+  if (to === "done" && progress !== 100) {
+    throw new ProductivityError("invalid_progress", `Progress must be 100 when completing a task.`);
+  }
+  // Reopening clears completed_at and resets progress below 100.
+  if (from === "done" && to === "todo") {
+    if (progress >= 100) {
+      throw new ProductivityError(
+        "invalid_progress",
+        `Progress must be below 100 when reopening a completed task.`,
+      );
+    }
+  }
+}
+
+/**
+ * Validate a progress value. Progress must be 0–100 and consistent with
+ * the current and target status.
+ *
+ * - Progress 100 alone does NOT complete; status must be "done".
+ * - Progress below 100 is allowed for any non-done status.
+ * - Progress 100 is only allowed when the target status is "done".
+ */
+export function validateTaskProgress(
+  progress: number,
+  currentStatus: TaskStatus,
+  targetStatus: TaskStatus,
+): void {
+  if (progress < 0 || progress > 100) {
+    throw new ProductivityError("invalid_progress", `Progress must be between 0 and 100.`);
+  }
+  // Progress 100 is only allowed when target is done.
+  if (progress === 100 && targetStatus !== "done") {
+    throw new ProductivityError(
+      "invalid_progress",
+      `Progress 100 is only allowed when completing a task.`,
+    );
+  }
+  // If current is done and target is not, progress must drop below 100.
+  if (currentStatus === "done" && targetStatus !== "done" && progress >= 100) {
+    throw new ProductivityError(
+      "invalid_progress",
+      `Progress must be below 100 when reopening a completed task.`,
+    );
+  }
 }

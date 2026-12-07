@@ -78,7 +78,11 @@ function hoursInDay(): number[] {
 }
 
 function isSameDay(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
 }
 
 function isToday(d: Date): boolean {
@@ -87,7 +91,10 @@ function isToday(d: Date): boolean {
 }
 
 function formatHour(h: number, locale: string): string {
-  return new Date(2000, 0, 1, h, 0).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  return new Date(2000, 0, 1, h, 0).toLocaleTimeString(locale, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function holidayDisplayName(holiday: Holiday, locale: string): string {
@@ -137,17 +144,17 @@ function MonthView({
   }, [events]);
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex h-full flex-col">
       {/* Day headers */}
-      <div className="grid grid-cols-7 border-b border-border">
+      <div className="border-border grid grid-cols-7 border-b">
         {dayLabels.map((key) => (
-          <div key={key} className="py-2 text-center text-xs font-medium text-muted-foreground">
+          <div key={key} className="text-muted-foreground py-2 text-center text-xs font-medium">
             {key}
           </div>
         ))}
       </div>
       {/* Grid */}
-      <div className="grid grid-cols-7 flex-1 auto-rows-fr">
+      <div className="grid flex-1 auto-rows-fr grid-cols-7">
         {grid.map((d, i) => {
           const dateStr = toLocalDate(d);
           const dayEvents = eventsByDate.get(dateStr) ?? [];
@@ -159,7 +166,7 @@ function MonthView({
               key={i}
               type="button"
               onClick={() => onDayClick(dateStr)}
-              className={`border-border min-h-[80px] p-1 text-start transition-colors hover:bg-accent/10 ${
+              className={`border-border hover:bg-accent/10 min-h-[80px] p-1 text-start transition-colors ${
                 isOtherMonth ? "bg-muted/30 text-muted-foreground" : ""
               }`}
               style={{
@@ -205,7 +212,9 @@ function MonthView({
                   </div>
                 ))}
                 {dayEvents.length > 3 && (
-                  <div className="text-[10px] text-muted-foreground">+{dayEvents.length - 3} more</div>
+                  <div className="text-muted-foreground text-[10px]">
+                    +{dayEvents.length - 3} more
+                  </div>
                 )}
               </div>
             </button>
@@ -248,18 +257,16 @@ function WeekView({
   }, [events]);
 
   return (
-    <div className="flex flex-col h-full overflow-auto">
+    <div className="flex h-full flex-col overflow-auto">
       {/* Header row */}
-      <div className="grid grid-cols-8 border-b border-border sticky top-0 bg-card z-10">
+      <div className="border-border bg-card sticky top-0 z-10 grid grid-cols-8 border-b">
         <div className="py-2" />
         {days.map((d, i) => (
           <div key={i} className="py-2 text-center">
-            <div className="text-xs text-muted-foreground">
+            <div className="text-muted-foreground text-xs">
               {d.toLocaleDateString(locale, { weekday: "short" })}
             </div>
-            <div
-              className={`text-lg font-semibold ${isToday(d) ? "text-accent" : ""}`}
-            >
+            <div className={`text-lg font-semibold ${isToday(d) ? "text-accent" : ""}`}>
               {d.getDate()}
             </div>
           </div>
@@ -270,23 +277,23 @@ function WeekView({
         {/* Time labels column */}
         <div className="w-16 flex-shrink-0">
           {hours.map((h) => (
-            <div key={h} className="h-12 text-right pr-2 text-xs text-muted-foreground -mt-2">
+            <div key={h} className="text-muted-foreground -mt-2 h-12 pr-2 text-right text-xs">
               {formatHour(h, locale)}
             </div>
           ))}
         </div>
         {/* Day columns */}
-        <div className="flex flex-1 grid grid-cols-7">
+        <div className="flex grid flex-1 grid-cols-7">
           {days.map((d, di) => {
             const dateStr = toLocalDate(d);
             const dayEvents = eventsByDay.get(dateStr) ?? [];
 
             return (
-              <div key={di} className="border-l border-border relative">
+              <div key={di} className="border-border relative border-l">
                 {hours.map((h) => (
                   <div
                     key={h}
-                    className="h-12 border-b border-border/50 hover:bg-accent/5 cursor-pointer transition-colors"
+                    className="border-border/50 hover:bg-accent/5 h-12 cursor-pointer border-b transition-colors"
                     onClick={() => onTimeClick(dateStr, toTimeStr(h, 0))}
                   />
                 ))}
@@ -304,7 +311,7 @@ function WeekView({
                         e.stopPropagation();
                         onEventClick(evt);
                       }}
-                      className="absolute inset-x-1 rounded px-1 text-xs font-medium text-white overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
+                      className="absolute inset-x-1 cursor-pointer overflow-hidden rounded px-1 text-xs font-medium text-white transition-opacity hover:opacity-90"
                       style={{
                         top: `${top}px`,
                         height: `${height}px`,
@@ -314,19 +321,23 @@ function WeekView({
                     >
                       {height > 28 && (
                         <>
-                          <div className="font-semibold truncate">{evt.title}</div>
+                          <div className="truncate font-semibold">{evt.title}</div>
                           {!evt.isAllDay && (
-                            <div className="opacity-80 truncate">
-                              {evt._startD.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}
+                            <div className="truncate opacity-80">
+                              {evt._startD.toLocaleTimeString(locale, {
+                                hour: "numeric",
+                                minute: "2-digit",
+                              })}
                               {" – "}
-                              {evt._endD.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}
+                              {evt._endD.toLocaleTimeString(locale, {
+                                hour: "numeric",
+                                minute: "2-digit",
+                              })}
                             </div>
                           )}
                         </>
                       )}
-                      {height <= 28 && (
-                        <div className="truncate px-0.5">{evt.title}</div>
-                      )}
+                      {height <= 28 && <div className="truncate px-0.5">{evt.title}</div>}
                     </div>
                   );
                 })}
@@ -334,7 +345,7 @@ function WeekView({
                 {getHolidays(dateStr).map((holiday, idx) => (
                   <div
                     key={idx}
-                    className="absolute top-0 inset-x-1 h-1.5 rounded-full"
+                    className="absolute inset-x-1 top-0 h-1.5 rounded-full"
                     style={{ backgroundColor: holidayColors[holiday.category] || holiday.color }}
                     title={holidayDisplayName(holiday, locale)}
                   />
@@ -374,9 +385,9 @@ function DayView({
   );
 
   return (
-    <div className="flex flex-col h-full overflow-auto">
+    <div className="flex h-full flex-col overflow-auto">
       {/* Header */}
-      <div className="grid grid-cols-2 border-b border-border sticky top-0 bg-card z-10">
+      <div className="border-border bg-card sticky top-0 z-10 grid grid-cols-2 border-b">
         <div />
         <div className="py-2 text-center">
           <div className="text-sm font-semibold">
@@ -393,17 +404,20 @@ function DayView({
         {/* Time labels column */}
         <div className="w-16 flex-shrink-0">
           {hours.map((h) => (
-            <div key={`label-${h}`} className="h-12 text-right pr-2 text-xs text-muted-foreground -mt-2">
+            <div
+              key={`label-${h}`}
+              className="text-muted-foreground -mt-2 h-12 pr-2 text-right text-xs"
+            >
               {formatHour(h, locale)}
             </div>
           ))}
         </div>
         {/* Day slot column */}
-        <div className="flex-1 relative">
+        <div className="relative flex-1">
           {hours.map((h) => (
             <div
               key={`slot-${h}`}
-              className="h-12 border-b border-border/50 hover:bg-accent/5 cursor-pointer transition-colors"
+              className="border-border/50 hover:bg-accent/5 h-12 cursor-pointer border-b transition-colors"
               onClick={() => onTimeClick(date, toTimeStr(h, 0))}
             />
           ))}
@@ -411,7 +425,7 @@ function DayView({
           {getHolidays(date).map((holiday, idx) => (
             <div
               key={idx}
-              className="absolute top-0 inset-x-4 h-2 rounded-full"
+              className="absolute inset-x-4 top-0 h-2 rounded-full"
               style={{ backgroundColor: holidayColors[holiday.category] || holiday.color }}
               title={holidayDisplayName(holiday, locale)}
             />
@@ -430,7 +444,7 @@ function DayView({
                   e.stopPropagation();
                   onEventClick(evt);
                 }}
-                className="absolute inset-x-4 rounded-lg px-3 py-2 text-sm font-medium text-white cursor-pointer hover:opacity-90 transition-opacity shadow-sm"
+                className="absolute inset-x-4 cursor-pointer rounded-lg px-3 py-2 text-sm font-medium text-white shadow-sm transition-opacity hover:opacity-90"
                 style={{
                   top: `${top}px`,
                   height: `${height}px`,
@@ -439,13 +453,13 @@ function DayView({
               >
                 <div className="font-semibold">{evt.title}</div>
                 {!evt.isAllDay && (
-                  <div className="opacity-80 text-xs">
+                  <div className="text-xs opacity-80">
                     {evt._startD.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}
                     {" – "}
                     {evt._endD.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}
                   </div>
                 )}
-                {evt.location && <div className="opacity-70 text-xs mt-0.5">📍 {evt.location}</div>}
+                {evt.location && <div className="mt-0.5 text-xs opacity-70">📍 {evt.location}</div>}
               </div>
             );
           })}
@@ -480,20 +494,19 @@ function QuickAddForm({
     return typeof val === "string" ? val : key;
   };
 
-  const defaultStart = state.startTime
-    ? `${state.date}T${state.startTime}`
-    : `${state.date}T09:00`;
-  const defaultEnd = state.endTime
-    ? `${state.date}T${state.endTime}`
-    : `${state.date}T10:00`;
+  const defaultStart = state.startTime ? `${state.date}T${state.startTime}` : `${state.date}T09:00`;
+  const defaultEnd = state.endTime ? `${state.date}T${state.endTime}` : `${state.date}T10:00`;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      onClick={onClose}
+    >
       <div
-        className="bg-card border-border rounded-xl border p-5 w-full max-w-md mx-4 shadow-xl"
+        className="bg-card border-border mx-4 w-full max-w-md rounded-xl border p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-lg font-semibold mb-4">{t("quickAddTitle")}</h3>
+        <h3 className="mb-4 text-lg font-semibold">{t("quickAddTitle")}</h3>
         <form action={createEventAction} className="flex flex-col gap-3">
           <div>
             <label htmlFor="qa-title" className="text-muted-foreground block text-sm">
@@ -520,7 +533,7 @@ function QuickAddForm({
                 name="start"
                 type="datetime-local"
                 defaultValue={defaultStart}
-                className="border-border bg-background mt-1 w-full rounded-lg border px-3 py-2 text-sm font-mono"
+                className="border-border bg-background mt-1 w-full rounded-lg border px-3 py-2 font-mono text-sm"
                 dir="ltr"
               />
             </div>
@@ -533,7 +546,7 @@ function QuickAddForm({
                 name="end"
                 type="datetime-local"
                 defaultValue={defaultEnd}
-                className="border-border bg-background mt-1 w-full rounded-lg border px-3 py-2 text-sm font-mono"
+                className="border-border bg-background mt-1 w-full rounded-lg border px-3 py-2 font-mono text-sm"
                 dir="ltr"
               />
             </div>
@@ -619,19 +632,24 @@ function EventDetailModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      onClick={onClose}
+    >
       <div
-        className="bg-card border-border rounded-xl border p-5 w-full max-w-md mx-4 shadow-xl"
+        className="bg-card border-border mx-4 w-full max-w-md rounded-xl border p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between">
           <div className="flex-1">
             <h3 className="text-lg font-semibold">{evt.title}</h3>
-            {evt.category && (
-              <span className="text-muted-foreground text-xs">{evt.category}</span>
-            )}
+            {evt.category && <span className="text-muted-foreground text-xs">{evt.category}</span>}
           </div>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground text-xl" aria-label="Close">
+          <button
+            onClick={onClose}
+            className="text-muted-foreground hover:text-foreground text-xl"
+            aria-label="Close"
+          >
             ×
           </button>
         </div>
@@ -640,7 +658,7 @@ function EventDetailModal({
           <div className="flex gap-2">
             <span className="text-muted-foreground w-20">{t("detailStart")}:</span>
             <span dir="ltr" className="font-mono text-xs">
-              {evt._startD.toLocaleString(dict.locale as string || "en", {
+              {evt._startD.toLocaleString((dict.locale as string) || "en", {
                 month: "short",
                 day: "numeric",
                 hour: "numeric",
@@ -651,7 +669,7 @@ function EventDetailModal({
           <div className="flex gap-2">
             <span className="text-muted-foreground w-20">{t("detailEnd")}:</span>
             <span dir="ltr" className="font-mono text-xs">
-              {evt._endD.toLocaleString(dict.locale as string || "en", {
+              {evt._endD.toLocaleString((dict.locale as string) || "en", {
                 month: "short",
                 day: "numeric",
                 hour: "numeric",
@@ -667,7 +685,9 @@ function EventDetailModal({
           )}
           <div className="flex gap-2">
             <span className="text-muted-foreground w-20">{t("detailStatus")}:</span>
-            <span className={`text-xs font-medium ${evt.status === "confirmed" ? "text-success" : evt.status === "cancelled" ? "text-danger" : "text-muted-foreground"}`}>
+            <span
+              className={`text-xs font-medium ${evt.status === "confirmed" ? "text-success" : evt.status === "cancelled" ? "text-danger" : "text-muted-foreground"}`}
+            >
               {t(`status.${evt.status}` as string) ?? evt.status}
             </span>
           </div>
@@ -679,10 +699,10 @@ function EventDetailModal({
           )}
         </div>
 
-        <div className="flex justify-end gap-2 mt-4 pt-4 border-t border-border">
+        <div className="border-border mt-4 flex justify-end gap-2 border-t pt-4">
           <a
             href={`/calendar?edit=${evt.id}`}
-            className="border-border rounded-lg border px-3 py-1.5 text-xs hover:bg-accent/10"
+            className="border-border hover:bg-accent/10 rounded-lg border px-3 py-1.5 text-xs"
           >
             {t("detailEdit")}
           </a>
@@ -691,7 +711,7 @@ function EventDetailModal({
             <input type="hidden" name="expectedUpdatedAt" value={evt.updatedAt} />
             <button
               type="submit"
-              className="text-danger rounded-lg px-3 py-1.5 text-xs hover:bg-danger/10"
+              className="text-danger hover:bg-danger/10 rounded-lg px-3 py-1.5 text-xs"
             >
               {t("detailDelete")}
             </button>
@@ -728,7 +748,8 @@ export default function CalendarClient({
   const [quickAdd, setQuickAdd] = useState<QuickAddState | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [holidaySettingsOpen, setHolidaySettingsOpen] = useState(false);
-  const [activeHolidayCategories, setActiveHolidayCategories] = useState<string[]>(holidayCategories);
+  const [activeHolidayCategories, setActiveHolidayCategories] =
+    useState<string[]>(holidayCategories);
 
   // Enrich events with Date objects
   const events = useMemo<CalendarEvent[]>(
@@ -812,7 +833,8 @@ export default function CalendarClient({
     return typeof val === "string" ? val : key;
   };
 
-  const viewLabel = view === "month" ? t("viewMonth") : view === "week" ? t("viewWeek") : t("viewDay");
+  const viewLabel =
+    view === "month" ? t("viewMonth") : view === "week" ? t("viewWeek") : t("viewDay");
   const dateLabel =
     view === "month"
       ? currentDate.toLocaleDateString(locale, { year: "numeric", month: "long" })
@@ -840,7 +862,7 @@ export default function CalendarClient({
 
         <div className="flex items-center gap-2">
           {/* View switcher */}
-          <div className="border-border rounded-lg border p-0.5 flex">
+          <div className="border-border flex rounded-lg border p-0.5">
             {(["month", "week", "day"] as ViewMode[]).map((v) => (
               <button
                 key={v}
@@ -885,32 +907,40 @@ export default function CalendarClient({
                 className="border-border hover:bg-accent/10 rounded-lg border p-1.5"
                 title={t("holidaySettings") as string}
               >
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="3"/>
-                  <path d="M12 1v6m0 6v6m11-7h-6m-6 0H1m20.07-4.93l-4.24 4.24M7.17 16.83l-4.24 4.24m0-12.14l4.24 4.24m11.31 11.31l4.24 4.24"/>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 1v6m0 6v6m11-7h-6m-6 0H1m20.07-4.93l-4.24 4.24M7.17 16.83l-4.24 4.24m0-12.14l4.24 4.24m11.31 11.31l4.24 4.24" />
                 </svg>
               </button>
               {holidaySettingsOpen && (
-                <div className="absolute right-0 top-full mt-1 bg-card border-border border rounded-lg shadow-lg p-3 z-50 w-64">
-                  <h4 className="text-sm font-semibold mb-2">{t("holidaySettings") as string}</h4>
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                <div className="bg-card border-border absolute top-full right-0 z-50 mt-1 w-64 rounded-lg border p-3 shadow-lg">
+                  <h4 className="mb-2 text-sm font-semibold">{t("holidaySettings") as string}</h4>
+                  <div className="max-h-48 space-y-1.5 overflow-y-auto">
                     {holidayCategories.map((cat) => (
-                      <label key={cat} className="flex items-center gap-2 text-xs cursor-pointer">
+                      <label key={cat} className="flex cursor-pointer items-center gap-2 text-xs">
                         <input
                           type="checkbox"
                           checked={activeHolidayCategories.includes(cat)}
                           onChange={(e) => {
                             setActiveHolidayCategories((prev) =>
-                              e.target.checked
-                                ? [...prev, cat]
-                                : prev.filter((c) => c !== cat)
+                              e.target.checked ? [...prev, cat] : prev.filter((c) => c !== cat),
                             );
                           }}
-                          className="rounded border-border"
+                          className="border-border rounded"
                         />
                         <span className="flex items-center gap-1">
                           <span
-                            className="inline-block w-3 h-3 rounded-full"
+                            className="inline-block h-3 w-3 rounded-full"
                             style={{ backgroundColor: holidayColors[cat] || "#ccc" }}
                           />
                           {cat}
@@ -926,7 +956,10 @@ export default function CalendarClient({
       </div>
 
       {/* Calendar grid */}
-      <div className="border-border rounded-xl border overflow-hidden flex-1" style={{ minHeight: "500px" }}>
+      <div
+        className="border-border flex-1 overflow-hidden rounded-xl border"
+        style={{ minHeight: "500px" }}
+      >
         {view === "month" && (
           <MonthView
             year={currentDate.getFullYear()}
@@ -963,21 +996,11 @@ export default function CalendarClient({
       </div>
 
       {/* Quick add form */}
-      {quickAdd && (
-        <QuickAddForm
-          state={quickAdd}
-          dict={dict}
-          onClose={() => setQuickAdd(null)}
-        />
-      )}
+      {quickAdd && <QuickAddForm state={quickAdd} dict={dict} onClose={() => setQuickAdd(null)} />}
 
       {/* Event detail modal */}
       {selectedEvent && (
-        <EventDetailModal
-          evt={selectedEvent}
-          dict={dict}
-          onClose={() => setSelectedEvent(null)}
-        />
+        <EventDetailModal evt={selectedEvent} dict={dict} onClose={() => setSelectedEvent(null)} />
       )}
     </div>
   );

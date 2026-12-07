@@ -45,7 +45,7 @@ export function LanguageDropdown({
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         disabled={isPending}
-        className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+        className="text-muted-foreground hover:bg-muted hover:text-foreground flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm"
         aria-expanded={isOpen}
         aria-haspopup="listbox"
       >
@@ -64,14 +64,11 @@ export function LanguageDropdown({
       {isOpen && (
         <>
           {/* Backdrop */}
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setIsOpen(false)}
-          />
+          <div className="fixed inset-0 z-40" onClick={() => setIsOpen(false)} />
 
           {/* Dropdown */}
           <div
-            className="absolute right-0 top-full z-50 mt-1 min-w-[140px] rounded-lg border bg-card p-1 shadow-lg"
+            className="bg-card absolute top-full right-0 z-50 mt-1 min-w-[140px] rounded-lg border p-1 shadow-lg"
             role="listbox"
           >
             {(["he", "en"] as Locale[]).map((l) => (
@@ -92,7 +89,11 @@ export function LanguageDropdown({
                 <span>{LOCALE_NAMES[l]}</span>
                 {locale === l && (
                   <svg className="ml-auto h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                    <path
+                      fillRule="evenodd"
+                      d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                      clipRule="evenodd"
+                    />
                   </svg>
                 )}
               </button>

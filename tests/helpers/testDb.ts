@@ -1,8 +1,38 @@
-import { rmSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { closeDatabase } from "@/db/client";
 import { runMigrations } from "@/db/migrate";
 import { resetEnvCache } from "@/lib/env";
+
+/**
+ * Wait for a file to become deletable (Windows file handle release).
+ * Tries to open the file for write — if the handle is still held, this throws.
+ * Retries up to 10 times with 200ms gaps.
+ */
+function waitForFileRelease(filePath: string, maxRetries = 10): void {
+  for (let i = 0; i < maxRetries; i++) {
+    if (!existsSync(filePath)) return;
+    try {
+      const fd = openSync(filePath, constants.O_WRONLY);
+      closeSync(fd);
+      // Handle released — now delete
+      rmSync(filePath, { force: true });
+      return;
+    } catch {
+      // File still locked — wait and retry
+      const start = Date.now();
+      while (Date.now() - start < 200) {
+        // busy wait
+      }
+    }
+  }
+  // Last resort: try to delete anyway (may work if handle was released between retries)
+  try {
+    rmSync(filePath, { force: true });
+  } catch {
+    // Give up — the file will be overwritten on next openDatabase()
+  }
+}
 
 /**
  * Test databases are real SQLite files with production pragmas, in .test-tmp/,
@@ -48,13 +78,25 @@ export function applyMigrations(): void {
 
 export function resetTestDatabase(scope: string): void {
   closeDatabase();
-  rmSync(testDatabasePath(scope), { force: true });
-  rmSync(`${testDatabasePath(scope)}-wal`, { force: true });
-  rmSync(`${testDatabasePath(scope)}-shm`, { force: true });
+  // On Windows, SQLite files may stay locked briefly after close.
+  // Use a retry loop to ensure the old file is gone before creating a new one.
+  const dbPath = testDatabasePath(scope);
+  waitForFileRelease(dbPath);
+  waitForFileRelease(`${dbPath}-wal`);
+  waitForFileRelease(`${dbPath}-shm`);
   configureTestEnv(scope);
   applyMigrations();
 }
 
 export function closeTestDatabases(): void {
   closeDatabase();
+}
+
+/**
+ * Drizzle's SQLite statement handles throw synchronously when the statement
+ * executes, so `expect(stmt.run()).rejects` never sees a rejection. Wrapping the
+ * call defers execution into a real promise, letting `.rejects` do its job.
+ */
+export async function deferStatement(statement: () => unknown): Promise<unknown> {
+  return Promise.resolve().then(statement);
 }

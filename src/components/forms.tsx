@@ -46,7 +46,11 @@ export function Feedback({
   if (doneCode) {
     return (
       <p
-        className="border-success bg-success/10 rounded-(--radius-card) border px-4 py-3 text-sm"
+        // A success floats over the bottom edge and dismisses itself a few
+        // seconds later; a failure stays in the flow so it can still be read.
+        className={
+          "confirmation-toast border-success bg-success/10 rounded-(--radius-card) border px-4 py-3 text-sm"
+        }
         role="status"
         data-done={doneCode}
       >
@@ -110,7 +114,7 @@ export function TextField({
         id={name}
         name={name}
         type={type}
-        value={value}
+        defaultValue={value}
         autoComplete={autoComplete}
         required={required}
         disabled={disabled}

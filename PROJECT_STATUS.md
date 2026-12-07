@@ -1,46 +1,98 @@
-# Project Status
+# PROJECT_STATUS
 
-## Objective
+## Current objective
 
-Build the Personal Management Dashboard incrementally from the approved Phase 1 baseline, using the packet plan in `docs/LOCAL_AI_ROADMAP.md`.
+Deliver the bilingual Hebrew/English Personal Management Dashboard on Next.js 16. The current
+stage connects Tasks and Projects in the editable task workflow and improves task-grid date and
+desktop layout usability.
 
-## Architecture decisions
+## Essential architecture decisions
 
-- Next.js 16, TypeScript, Drizzle, SQLite, Better Auth, server-side RBAC.
-- Hebrew-first RTL with complete English support.
-- UTC storage with IANA timezone handling at presentation/recurrence boundaries.
-- Append-only migrations; actor/ownership predicates belong in service/database queries.
+- Project writes use Server Actions; authorization and validation remain in `src/lib/projects.ts`.
+- Project task statistics are calculated from the current task records, not duplicated in project
+  storage. Manual progress remains stored when computed progress is selected.
+- The Projects page is a Server Component. Search/filter state and the selected project are encoded
+  in the URL, so the page works without client-side state or JavaScript-only controls.
+- Date/time inputs use `datetime-local`; conversion to and from UTC uses the signed-in user's saved
+  time zone.
+- User and task selectors display names/titles while submitting stable IDs. Destructive deletion
+  requires a separate confirmation state.
+- Shared form fields use uncontrolled defaults so React 19 does not render editable inputs as
+  read-only.
+- Task create/edit/inline-save forms submit a project ID to the existing authorized project
+  assignment service; the UI only displays project names.
+- Stored UTC task deadlines are converted to the signed-in user's wall time before populating
+  `datetime-local`, then converted back to UTC by the Server Action.
 
 ## Completed stages
 
-- Phases 0 and 1 are approved.
-- Packets 2A–2C are implemented but require the corrections identified by review.
-- Packet 2D (calendar UI) is now implemented: agenda/list page, create/edit forms, delete confirmation, empty/loading/error states, keyboard labels, localized enum labels, LTR date/time islands, mobile layout, and confirmation before delete.
-- Calendar UI redesigned: month/week/day views with visual grid, click-to-add events, colored event blocks, and quick-add modal. Client component (`CalendarClient.tsx`) handles interactivity; server actions unchanged.
-- Calendar holidays: configurable holiday categories (Israeli + general) with per-category color display on calendar days. Settings button in header toggles category visibility.
-- Packet 2E has a substantial pure recurrence engine and ADR but also requires corrections.
+1. Phase 0 foundation, authentication, MFA, database, shell, localization, and authorization.
+2. Task schema/services, filtering, CRUD, transitions, recurrence behavior, and editable grid.
+3. Project persistence and service layer: CRUD, optimistic version checks, owner/member access,
+   task assignment, statistics, and project-safe deletion.
+4. Projects page implementation and usability pass:
+   - search-first filters, advanced status/sort controls, project cards, pagination, and empty/error
+     states;
+   - focused project detail with progress, task counts, overdue count, dates, and next deadline;
+   - on-demand create/edit forms with bounded progress and time-zone-correct date values;
+   - named member and task selectors, inline remove/detach controls, and the owner shown clearly;
+   - explicit delete confirmation and a visible block when tasks remain attached;
+   - persistent action success/error feedback that keeps the selected project open;
+   - complete English/Hebrew copy, RTL rendering, localized statuses, and responsive styling.
+5. Public task records now expose `projectId`, allowing the UI to distinguish unassigned tasks
+   without direct database access.
+6. Task/Project integration and task-list usability:
+   - Project column with named selectors in the editable grid;
+   - project selection in task create and edit forms;
+   - timezone-correct due values and localized due tooltips;
+   - repaired calendar-day selection that preserves a valid `HH:mm` value;
+   - explicit deadline clearing through task updates;
+   - Tasks-only desktop content width increased from 72rem to 96rem.
 
-## Current stage
+## Current implementation stage
 
-Independent review of packets 2A–2F completed. Packet 2D UI is now implemented. Packet 2F is uncommitted and incomplete and must not be marked complete.
+Task/Project integration is implemented and verified on the authenticated port-4000 server. The
+live task grid shows a Project column with “No project” and accessible project names; create and edit
+forms expose the same selector. A stored `16:07Z` deadline correctly renders as `18:07` in the saved
+Asia/Jerusalem timezone. The calendar popover preserves the time and produces a valid single-`T`
+value. The desktop grid grew from 1,070px to 1,454px with no grid overflow at the checked viewport.
 
-**Current task**: Navigation redesign - hamburger toggle (visible everywhere, always 3 lines), icon-only sidebar on desktop, click to expand (no hover), left border accent for selected item, app name removed from sidebar, checkbox hidden.
+## Files materially changed in this stage
 
-## Current-task documentation
-
-- `docs/PHASE_2A_2F_CODE_REVIEW.md`
+- `src/app/(shell)/tasks/page.tsx`
+- `src/app/(shell)/tasks/gridTable.tsx`
+- `src/app/(shell)/tasks/actions.ts`
+- `src/components/Shell.tsx`
+- `src/lib/tasks.ts`
+- `src/i18n/dictionaries/en.ts`
+- `src/i18n/dictionaries/he.ts`
+- `tests/integration/tasksListFilters.test.ts`
+- `tests/e2e/tasksGridEditing.spec.ts`
 - `PROJECT_STATUS.md`
 
-## Outstanding work / known issues
+## Validation
 
-- Resolve all P0/P1 findings in `docs/PHASE_2A_2F_CODE_REVIEW.md` before 2G.
-- Add visible-control E2E tests for the calendar (create → view → edit → duplicate → delete on desktop and mobile, including Hebrew RTL and English switching).
-- Complete 2F API, agenda, form, exception, and recurrence integration.
-- Correct inaccurate 2F content in `PROGRESS.md`; its current formatting check fails.
-- Production build is currently unverified because `.next` creation failed with `EPERM`.
-- **Fixed**: Hebrew holidays now use the `hebcal` library for dynamic computation (supports any year, no hardcoded limits). Holidays are pre-computed server-side (2025–2076) and passed to the client — fixing the browser compatibility issue. All Israeli/Jewish holidays (Hanukkah, Passover, Rosh Hashanah, etc.) display correctly for all future years.
-- **Fixed**: Week/day view click-to-create now uses the clicked hour as the default start time (removed duplicate hidden inputs that were overriding datetime-local inputs).
+- `npx tsc --noEmit` — passed.
+- Repository-wide TypeScript, ESLint, and Prettier checks — passed.
+- `npx vitest run` — 34 files / 329 tests passed.
+- Authenticated desktop browser check on `http://127.0.0.1:4000/tasks` — passed; Project column,
+  selectors, timezone conversion, calendar picker, and 96rem route width verified.
 
-## Next concrete step
+## Outstanding tasks and known issues
 
-Add visible-control E2E tests for the redesigned calendar (month/week/day views, click-to-add, event display), then stop at its gate before R2.
+- A project-specific Playwright workflow is still needed for browser-level mutation coverage in an
+  isolated database: create → edit → add/remove a second user → attach/detach a disposable task →
+  delete. The service layer already covers these mutations; live destructive testing was not run
+  against the user's real data.
+- A fresh production build was not run while the active port-4000 server and previously documented
+  `.next/standalone` SQLite locks remain in use. Do not stop those processes without authorization.
+- Existing non-project E2E failures remain in the calendar and obsolete Phase 0 sidebar specs.
+- The updated Tasks Playwright spec was extended for the project control and due-date picker but was
+  not run because the production E2E harness depends on the locked standalone build.
+- The worktree contains substantial local-AI changes and temporary debug artifacts unrelated to
+  this stage. They were preserved and require separate review before any broad commit.
+
+## Next concrete implementation step
+
+Clear the known standalone-build locks with user authorization, run a clean production build, then
+run the updated Tasks spec and the complete E2E suite.

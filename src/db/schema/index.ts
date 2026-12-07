@@ -8,8 +8,10 @@ import {
   user_preferences,
 } from "./identity";
 import { activity_log, tag_links, tags } from "./productivity";
+import { project_members, projects } from "./projects";
 import { event_participants, events } from "./events";
 import { systemMeta } from "./systemMeta";
+import { task_notes, tasks } from "./tasks";
 
 /**
  * Every table behind one object, because that is how `src/db/client.ts` configures
@@ -37,6 +39,10 @@ export const schema = {
   tags,
   tag_links,
   activity_log,
+  tasks,
+  task_notes,
+  projects,
+  project_members,
 } as const;
 
 export * from "./auth";
@@ -44,6 +50,8 @@ export * from "./identity";
 export * from "./events";
 export * from "./productivity";
 export * from "./systemMeta";
+export * from "./tasks";
+export * from "./projects";
 
 export type Schema = typeof schema;
 export type SystemMetaRow = typeof systemMeta.$inferSelect;
@@ -52,3 +60,7 @@ export type EventParticipantRow = typeof event_participants.$inferSelect;
 export type TagRow = typeof tags.$inferSelect;
 export type TagLinkRow = typeof tag_links.$inferSelect;
 export type ActivityLogRow = typeof activity_log.$inferSelect;
+export type TaskRow = typeof tasks.$inferSelect;
+export type TaskNoteRow = typeof task_notes.$inferSelect;
+export type ProjectRow = typeof projects.$inferSelect;
+export type ProjectMemberRow = typeof project_members.$inferSelect;
