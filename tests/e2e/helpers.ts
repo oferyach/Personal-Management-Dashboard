@@ -1,4 +1,5 @@
-import { type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { scheduler } from "node:timers/promises";
 
 /**
  * Shared E2E plumbing. Everything here fills *visible* form inputs and submits
@@ -20,11 +21,16 @@ export const OBSERVER_PASSWORD = "e2e-observer-password-1";
 export const READER_EMAIL = "e2e-reader@dashboard.local";
 export const READER_PASSWORD = "e2e-reader-password-1";
 
+/** The database file the running server measures, port-derived like the config does. */
+export const E2E_DB_PATH = `./data/e2e-${process.env.E2E_PORT ?? 4100}.db`;
+
 /**
- * Fills the one form whose required (non-hidden) inputs are exactly `fields`,
- * tags that form, and clicks that form's own submit button. Throws when the
- * screen is ambiguous - two forms sharing a required set would leave a test to
- * guess, which is a UI bug, not something tests should paper over.
+ * Fills the one form that offers every name in `fields` as a (non-hidden) control
+ * and asks for nothing beyond them - its own required controls must all be names in
+ * `fields`. Tags that form, then clicks that form's own submit button. Throws when the
+ * screen is ambiguous - two forms matching would leave a test to guess, which is a UI
+ * bug, not something tests should paper over. Optional controls (a Quick Add field with a
+ * `defaultValue`, say) may be passed without being required.
  *
  * Returns the required-name set it filled, so a test can assert what it meant.
  */
@@ -34,20 +40,27 @@ export async function fillVisibleForm(
 ): Promise<string[]> {
   const wanted = Object.keys(fields).slice().sort();
   const state = await page.evaluate((payload: Record<string, string>) => {
-    const requiredOf = (form: HTMLElement): string[] =>
+    const controlsOf = (form: HTMLElement): Element[] =>
       Array.from(
         form.querySelectorAll(
           'input:not([type="submit"]):not([type="hidden"]):not([disabled]), select:not([disabled])',
         ),
-      )
-        .filter((input) => input.hasAttribute("required"))
-        .map((input) => input.getAttribute("name") ?? "")
-        .slice()
-        .sort();
+      );
+    const nameOf = (control: Element) => control.getAttribute("name") ?? "";
 
     const forms = Array.from(document.querySelectorAll("form"));
     const key = Object.keys(payload).slice().sort().join("|");
-    const matches = forms.filter((form) => requiredOf(form).join("|") === key);
+    const matches = forms.filter((form) => {
+      const controls = controlsOf(form);
+      const names = controls.map(nameOf);
+      const required = controls.filter((c) => c.hasAttribute("required")).map(nameOf);
+      // Every asked-for name must exist, and the form must not demand a name we
+      // are not prepared to fill.
+      return (
+        Object.keys(payload).every((name) => names.includes(name)) &&
+        required.every((name) => Object.keys(payload).includes(name))
+      );
+    });
     if (matches.length !== 1) return { count: matches.length, wanted: key };
 
     const form = matches[0];
@@ -58,7 +71,7 @@ export async function fillVisibleForm(
 
   if (state.count !== 1) {
     throw new Error(
-      `expected exactly one form requiring ${state.wanted} on this screen, found ${state.count}`,
+      `expected exactly one form offering ${state.wanted} on this screen, found ${state.count}`,
     );
   }
 
@@ -81,6 +94,10 @@ export async function fillVisibleForm(
 export async function signIn(page: Page, email: string, password: string): Promise<void> {
   await page.goto("/login");
   await fillVisibleForm(page, { email, password });
+  // The hand-off is client-side: the form posts to Better Auth, then the router
+  // pushes the landing screen. A test that navigates before that push races it and
+  // ends up back on "/", losing the address it meant to read.
+  await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
 }
 
 /** Whole-page text, for asserting localized copy next to machine codes. */
@@ -96,4 +113,48 @@ export async function otpauthUri(page: Page): Promise<string> {
   );
   const found = values.find((value: string) => value.startsWith("otpauth://"));
   return found ?? "";
+}
+
+/** Wait after a server-action navigation before trusting the re-rendered DOM. */
+export const MUTATION_SETTLE_MS = 220;
+
+/** Returns the "name<US>value" lines of every visible control inside the first row that carries the `task-row-` marker. */
+export async function formControls(page: Page): Promise<string[]> {
+  const rows = await page.evaluate<string[]>(
+    `(() => {
+      const marker = new RegExp("task-row-\\\\S+");
+      const cells = [...document.querySelectorAll("td")].filter((cell) => marker.test(cell.innerHTML));
+      if (cells.length === 0) return [];
+      const controls = cells[0].querySelectorAll?.("td") ?? [];
+      const cell = [...document.querySelectorAll("td")].find((c) => marker.test(c.innerHTML));
+      const fields = [...(cell?.querySelectorAll("input, select") ?? [])];
+      return fields.map((f) => {
+        const el = f;
+        const value = el.tagName === "SELECT" ? (el.options?.[el.selectedIndex]?.getAttribute("data-value") ?? el.value) : (el.getAttribute("value") ?? el.value);
+        return el.getAttribute("name") + String.fromCharCode(31) + value;
+      });
+    })()`,
+  );
+  return rows;
+}
+
+/** Id of the first row rendered with the `task-row-` marker. */
+export async function firstTaskRowId(page: Page): Promise<string> {
+  const field = page.locator('input[name="taskId"]').first();
+  await expect(field).toBeAttached();
+  const id = await field.getAttribute("value");
+  if (id === null) throw new Error("no saved task row on the page");
+  return id;
+}
+
+/** Opens the first row's edit form, retitles it, and submits. */
+export async function saveFirstTaskRow(page: Page, title: string): Promise<string> {
+  await page.goto(`/tasks?edit=${encodeURIComponent(await firstTaskRowId(page))}`);
+  await scheduler.wait(MUTATION_SETTLE_MS);
+  const form = page.locator('form[action]:has(input[name="taskId"])').first();
+  await form.locator('input[name="title"]').fill(title);
+  await form.locator('button[name="update"]').click();
+  await scheduler.wait(MUTATION_SETTLE_MS);
+  await expect(page).toHaveURL(/tasks/);
+  return title;
 }

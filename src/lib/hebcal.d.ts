@@ -1,14 +1,4 @@
 declare module "hebcal" {
-  interface HDate {
-    month: number;
-    day: number;
-    year: number;
-    lat: number;
-    long: number;
-    il: boolean;
-    greg(): Date;
-  }
-
   interface HolidayEvent {
     date: HDate;
     desc: string[];
@@ -18,17 +8,6 @@ declare module "hebcal" {
     CHUL_ONLY: boolean;
     IL_ONLY: boolean;
     LIGHT_CANDLES_TZEIS: boolean;
-  }
-
-  interface GregYear {
-    year: number;
-    months: unknown[];
-    hebyears: unknown[];
-    holidays: Record<string, HolidayEvent[]>;
-    length: number;
-    il: boolean;
-    lat: number;
-    long: number;
   }
 
   export class GregYear {

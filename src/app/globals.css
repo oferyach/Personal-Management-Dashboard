@@ -81,6 +81,12 @@
       animation-duration: 0.001ms !important;
       transition-duration: 0.001ms !important;
     }
+
+    /* A confirmation must not blink away for someone who asked for less
+     * motion; the animation only exists to dismiss it. */
+    .confirmation-toast {
+      animation: none !important;
+    }
   }
 }
 
@@ -241,4 +247,146 @@
 
 .skip-link:focus-visible {
   transform: none;
+}
+
+/*
+ * Action confirmations (`?done=`) float over the bottom edge of the viewport
+ * and dismiss themselves a few seconds later, so the list under them stays
+ * readable without a page reload. Failures (`?notice=`) stay in the flow —
+ * a problem must not vanish before it can be read. The copy remains in the
+ * live region, so assistive technology still receives it, and the rule above
+ * keeps it permanently visible when reduced motion is requested.
+ *
+ * `pointer-events: none` means the floating card cannot block the controls
+ * it happens to cover; nothing inside it is interactive.
+ */
+@keyframes confirmation-toast-dismiss {
+  0% {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
+  10%,
+  76% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
+}
+
+.confirmation-toast {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 1.25rem;
+  z-index: 90;
+  width: fit-content;
+  max-width: min(92vw, 34rem);
+  margin-inline: auto;
+  pointer-events: none;
+  animation: confirmation-toast-dismiss 5s ease-out forwards;
+}
+
+/*
+ * Task editor grid. AG Grid owns layout and sorting; these rules align its
+ * controls with the app design tokens and keep row actions visible while the
+ * editable columns scroll on narrow screens.
+ */
+.tasks-ag-grid {
+  --ag-font-family: var(--font-sans);
+  --ag-font-size: 0.875rem;
+  --ag-background-color: var(--color-card);
+  --ag-foreground-color: var(--color-foreground);
+  --ag-header-background-color: var(--color-muted);
+  --ag-header-text-color: var(--color-muted-foreground);
+  --ag-border-color: var(--color-border);
+  --ag-row-border-color: var(--color-border);
+  --ag-row-hover-color: color-mix(in oklab, var(--color-accent) 6%, transparent);
+  --ag-selected-row-background-color: color-mix(in oklab, var(--color-accent) 10%, transparent);
+  --ag-cell-horizontal-padding: 0.5rem;
+  --ag-wrapper-border-radius: var(--radius-card);
+}
+
+.tasks-ag-grid .ag-root-wrapper {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--color-foreground) 5%, transparent);
+}
+
+.tasks-ag-grid .ag-header-cell-label {
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+}
+
+.tasks-ag-grid .ag-cell {
+  display: flex;
+  align-items: center;
+}
+
+.tasks-ag-grid .ag-pinned-right-header,
+.tasks-ag-grid .ag-pinned-right-cols-container {
+  box-shadow: -8px 0 18px -18px var(--color-foreground);
+}
+
+[dir="rtl"] .tasks-ag-grid .ag-pinned-right-header,
+[dir="rtl"] .tasks-ag-grid .ag-pinned-right-cols-container {
+  box-shadow: 8px 0 18px -18px var(--color-foreground);
+}
+
+.tasks-ag-grid .task-cell-control:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 0;
+}
+
+.tasks-ag-grid .task-progress-range {
+  accent-color: var(--color-accent);
+  cursor: pointer;
+  inline-size: 5rem;
+  min-inline-size: 5rem;
+  max-inline-size: 5rem;
+}
+
+.project-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.project-status-active {
+  background: color-mix(in oklab, var(--color-success) 14%, transparent);
+  color: color-mix(in oklab, var(--color-success) 75%, var(--color-foreground));
+}
+
+.project-status-paused {
+  background: color-mix(in oklab, var(--color-warning) 16%, transparent);
+  color: color-mix(in oklab, var(--color-warning) 70%, var(--color-foreground));
+}
+
+.project-status-completed {
+  background: color-mix(in oklab, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
+}
+
+.project-status-cancelled {
+  background: var(--color-muted);
+  color: var(--color-muted-foreground);
+}
+
+@media (max-width: 47.99rem) {
+  .tasks-ag-grid {
+    margin-inline: -0.75rem;
+    width: calc(100% + 1.5rem);
+  }
+
+  .tasks-ag-grid .ag-root-wrapper {
+    border-radius: 0.625rem;
+  }
 }

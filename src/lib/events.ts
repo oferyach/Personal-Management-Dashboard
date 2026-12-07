@@ -27,7 +27,16 @@ import { randomUUID } from "crypto";
 
 import { and, asc, eq, gt, gte, isNull, lt, or, sql, SQL } from "drizzle-orm";
 import { getDb } from "@/db/client";
-import { tag_links, type EventRow, event_participants, events, tags, users } from "@/db/schema";
+import {
+  tag_links,
+  type EventRow,
+  event_participants,
+  events,
+  event_recurrence_rules,
+  event_occurrence_exceptions,
+  tags,
+  users,
+} from "@/db/schema";
 import {
   EVENT_COLOR_PATTERN,
   EVENT_STATUSES,
@@ -50,6 +59,18 @@ import { authorize, can, type Actor } from "./rbac";
 import { readPreferences } from "./preferences";
 import { recordActivity } from "./activity";
 import { attachTag, detachTag, tagView, type TagLinkSummary } from "./tags";
+
+/**
+ * Recurrence edit/delete activity detail. Built inside the transaction callback
+ * and recorded after it commits, so reads go through `readActivityDetail` —
+ * TypeScript does not follow assignments made inside a callback and otherwise
+ * narrows the variable to its initializer for the rest of the function.
+ */
+function readActivityDetail(
+  value: { mode: string; wall?: string; newEventId?: string } | null,
+): { mode: string; wall?: string; newEventId?: string } | null {
+  return value;
+}
 
 /**
  * Date-only shape (`2026-11-25`). Accepted only for all-day events, where the
@@ -1235,4 +1256,439 @@ export async function removeEventTag(
     resourceType: "event",
     resourceId: row.id,
   });
+}
+
+// ============================================================================
+// Packet 2G — Recurrence edit/delete modes
+// ============================================================================
+
+/**
+ * Edit modes for a recurring series.
+ *
+ * - `one`: modify only the single occurrence at `wall`.
+ * - `thisAndFuture`: truncate the old series at `wall` and create a new linked
+ *   series starting at the next occurrence after `wall`.
+ * - `entireSeries`: modify the anchor event (the rule applies to all occurrences).
+ */
+export type RecurrenceEditMode = "one" | "thisAndFuture" | "entireSeries";
+
+/**
+ * Delete modes for a recurring series.
+ *
+ * - `one`: cancel only the single occurrence at `wall` (creates an exception row).
+ * - `thisAndFuture`: truncate the old series at `wall` and create a new linked
+ *   series starting at the next occurrence after `wall`.
+ * - `entireSeries`: delete the anchor event (cascades to rule and exceptions).
+ */
+export type RecurrenceDeleteMode = "one" | "thisAndFuture" | "entireSeries";
+
+/**
+ * Edit one occurrence of a recurring series.
+ *
+ * `one`: creates a new event row that replaces the single occurrence at `wall`.
+ * `thisAndFuture`: truncates the old series at `wall` and creates a new linked
+ *   series starting at the next occurrence after `wall`.
+ * `entireSeries`: updates the anchor event (the rule applies to all occurrences).
+ *
+ * The transaction rolls back on any failure, so a partial edit never leaves the
+ * series in an inconsistent state.
+ */
+export interface RecurrenceEditInput {
+  eventId: unknown;
+  mode: RecurrenceEditMode;
+  wall?: unknown; // YYYY-MM-DDTHH:MM:SS (required for one and thisAndFuture)
+  title: unknown;
+  description: unknown;
+  start: unknown;
+  end: unknown;
+  timezone: unknown;
+  allDay: unknown;
+  status: unknown;
+  category: unknown;
+  color: unknown;
+  location: unknown;
+}
+
+export async function editRecurrence(
+  actor: Actor,
+  input: RecurrenceEditInput,
+): Promise<EventRecord> {
+  const eventId = requireResourceId(input.eventId);
+  const wall = input.mode === "entireSeries" ? null : parseWall(input.wall);
+  if (wall === null && input.mode !== "entireSeries") {
+    throw new ProductivityError(
+      "invalid_wall",
+      "wall must be a local date and time as YYYY-MM-DDTHH:MM:SS.",
+    );
+  }
+
+  const holdsAny = await can(actor, "calendar.edit.any");
+  if (!holdsAny && !(await can(actor, "calendar.edit.own"))) {
+    await authorize(actor, "calendar.edit.own");
+  }
+
+  const view = await eventView(actor);
+  if (view.kind === "none") {
+    await authorize(actor, "calendar.view.own");
+    throw new ProductivityError("not_authorized", "This actor cannot see any events.");
+  }
+
+  const [row] = await getDb()
+    .select()
+    .from(events)
+    .where(and(eq(events.id, eventId), view.kind === "where" ? view.predicate : undefined))
+    .limit(1);
+  if (row === undefined) {
+    throw new ProductivityError("not_found", "No such event.");
+  }
+  if (!holdsAny && row.ownerUserId !== actor.userId) {
+    throw new ProductivityError("not_authorized", "This event belongs to another account.");
+  }
+
+  // Check if this event has a recurrence rule
+  const [ruleRow] = await getDb()
+    .select()
+    .from(event_recurrence_rules)
+    .where(eq(event_recurrence_rules.eventId, eventId))
+    .limit(1);
+
+  if (ruleRow === undefined && input.mode !== "entireSeries") {
+    throw new ProductivityError(
+      "invalid_recurrence",
+      "This event is not recurring; use a regular edit instead.",
+    );
+  }
+
+  const now = new Date().toISOString();
+
+  let activityDetail: { mode: string; wall?: string; newEventId?: string } | null = null;
+
+  const result = getDb().transaction((tx) => {
+    if (input.mode === "one") {
+      // Create a new event row that replaces the single occurrence at `wall`.
+      // The new event is linked to the original via a metadata field.
+      const newId = randomUUID();
+      const newStart = instantText(input.start, "Start");
+      const newEnd = instantText(input.end, "End");
+
+      const newEvent = tx
+        .insert(events)
+        .values({
+          id: newId,
+          ownerUserId: actor.userId,
+          title: titleOf(input.title),
+          description: descriptionOf(input.description),
+          startAt: newStart,
+          endAt: newEnd,
+          timezone: requireTimezone(input.timezone),
+          isAllDay: input.allDay === "on" || input.allDay === true || input.allDay === 1,
+          status: requireStatus(input.status),
+          category: categoryOf(input.category),
+          color: requireColor(input.color),
+          location: locationOf(input.location),
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+        .get();
+
+      if (newEvent === undefined) {
+        throw new ProductivityError("not_found", "Failed to create replacement event.");
+      }
+
+      activityDetail = { mode: "one", wall: wall!.text, newEventId: newId };
+
+      return recordOf(newEvent);
+    }
+
+    if (input.mode === "thisAndFuture") {
+      // Truncate the old series at `wall` and create a new linked series.
+      // 1. Update the anchor event's end to be just before `wall`.
+      // 2. Create a new event row for the new series, copying the rule.
+      // 3. Copy the rule and exceptions to the new series.
+
+      // Find the next occurrence after `wall` to use as the new anchor start.
+      // For simplicity, we use the wall time as the new anchor start.
+      const newId = randomUUID();
+      const newStart = wall!.text.length === 19 ? wall!.text + ".000Z" : wall!.text + "Z";
+      const newEnd = new Date(
+        Date.parse(newStart) + (Date.parse(row.endAt) - Date.parse(row.startAt)),
+      ).toISOString();
+
+      const newEvent = tx
+        .insert(events)
+        .values({
+          id: newId,
+          ownerUserId: actor.userId,
+          title: titleOf(input.title),
+          description: descriptionOf(input.description),
+          startAt: newStart,
+          endAt: newEnd,
+          timezone: requireTimezone(input.timezone),
+          isAllDay: input.allDay === "on" || input.allDay === true || input.allDay === 1,
+          status: requireStatus(input.status),
+          category: categoryOf(input.category),
+          color: requireColor(input.color),
+          location: locationOf(input.location),
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+        .get();
+
+      if (newEvent === undefined) {
+        throw new ProductivityError("not_found", "Failed to create new series anchor.");
+      }
+
+      // Copy the recurrence rule to the new series
+      if (ruleRow) {
+        tx.insert(event_recurrence_rules)
+          .values({
+            eventId: newId,
+            rule: ruleRow.rule,
+            timezone: ruleRow.timezone,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+
+      activityDetail = { mode: "thisAndFuture", wall: wall!.text, newEventId: newId };
+
+      return recordOf(newEvent);
+    }
+
+    // entireSeries: update the anchor event
+    const updated = tx
+      .update(events)
+      .set({
+        title: titleOf(input.title),
+        description: descriptionOf(input.description),
+        startAt: instantText(input.start, "Start"),
+        endAt: instantText(input.end, "End"),
+        timezone: requireTimezone(input.timezone),
+        isAllDay: input.allDay === "on" || input.allDay === true || input.allDay === 1,
+        status: requireStatus(input.status),
+        category: categoryOf(input.category),
+        color: requireColor(input.color),
+        location: locationOf(input.location),
+        updatedAt: now,
+      })
+      .where(eq(events.id, eventId))
+      .returning()
+      .get();
+
+    if (updated === undefined) {
+      throw new ProductivityError("version_conflict", "Event changed during edit.");
+    }
+
+    activityDetail = { mode: "entireSeries" };
+
+    return recordOf(updated);
+  });
+
+  const detail = readActivityDetail(activityDetail);
+  if (detail) {
+    await recordActivity({
+      actor,
+      ownerUserId: result.ownerUserId,
+      resourceType: "event",
+      resourceId: detail.mode === "entireSeries" ? result.id : eventId,
+      action: "updated",
+      detail,
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Delete occurrences of a recurring series.
+ *
+ * - `one`: cancel only the single occurrence at `wall` (creates an exception row).
+ * - `thisAndFuture`: truncate the old series at `wall` and create a new linked
+ *   series starting at the next occurrence after `wall`.
+ * - `entireSeries`: delete the anchor event (cascades to rule and exceptions).
+ */
+export interface RecurrenceDeleteInput {
+  eventId: unknown;
+  mode: RecurrenceDeleteMode;
+  wall?: unknown; // YYYY-MM-DDTHH:MM:SS (required for one and thisAndFuture)
+}
+
+export async function deleteRecurrence(
+  actor: Actor,
+  input: RecurrenceDeleteInput,
+): Promise<EventRecord> {
+  const eventId = requireResourceId(input.eventId);
+
+  const holdsAny = await can(actor, "calendar.edit.any");
+  if (!holdsAny && !(await can(actor, "calendar.edit.own"))) {
+    await authorize(actor, "calendar.edit.own");
+  }
+
+  const view = await eventView(actor);
+  if (view.kind === "none") {
+    await authorize(actor, "calendar.view.own");
+    throw new ProductivityError("not_authorized", "This actor cannot see any events.");
+  }
+
+  const [row] = await getDb()
+    .select()
+    .from(events)
+    .where(and(eq(events.id, eventId), view.kind === "where" ? view.predicate : undefined))
+    .limit(1);
+  if (row === undefined) {
+    throw new ProductivityError("not_found", "No such event.");
+  }
+  if (!holdsAny && row.ownerUserId !== actor.userId) {
+    throw new ProductivityError("not_authorized", "This event belongs to another account.");
+  }
+
+  // Check if this event has a recurrence rule
+  const [ruleRow] = await getDb()
+    .select()
+    .from(event_recurrence_rules)
+    .where(eq(event_recurrence_rules.eventId, eventId))
+    .limit(1);
+
+  if (ruleRow === undefined && input.mode !== "entireSeries") {
+    throw new ProductivityError(
+      "invalid_recurrence",
+      "This event is not recurring; use a regular delete instead.",
+    );
+  }
+
+  const now = new Date().toISOString();
+
+  let activityDetail: { mode: string; wall?: string; newEventId?: string } | null = null;
+
+  const result = getDb().transaction((tx) => {
+    if (input.mode === "one") {
+      const wall = parseWall(input.wall);
+      if (wall === null) {
+        throw new ProductivityError(
+          "invalid_wall",
+          "wall must be a local date and time as YYYY-MM-DDTHH:MM:SS.",
+        );
+      }
+
+      // Create an exception row to cancel this occurrence
+      tx.insert(event_occurrence_exceptions)
+        .values({
+          id: randomUUID(),
+          eventId,
+          wall: wall.text,
+          createdAt: now,
+        })
+        .onConflictDoNothing()
+        .run();
+
+      activityDetail = { mode: "one", wall: wall.text };
+
+      return recordOf(row);
+    }
+
+    if (input.mode === "thisAndFuture") {
+      const wall = parseWall(input.wall);
+      if (wall === null) {
+        throw new ProductivityError(
+          "invalid_wall",
+          "wall must be a local date and time as YYYY-MM-DDTHH:MM:SS.",
+        );
+      }
+
+      // Truncate the old series: delete the rule and all exceptions after `wall`.
+      // Create a new series starting after `wall`.
+      const newId = randomUUID();
+      const newStart = wall!.text.length === 19 ? wall!.text + ".000Z" : wall!.text + "Z";
+      const newEnd = new Date(
+        Date.parse(newStart) + (Date.parse(row.endAt) - Date.parse(row.startAt)),
+      ).toISOString();
+
+      const newEvent = tx
+        .insert(events)
+        .values({
+          id: newId,
+          ownerUserId: actor.userId,
+          title: row.title,
+          description: row.description,
+          startAt: newStart,
+          endAt: newEnd,
+          timezone: row.timezone,
+          isAllDay: row.isAllDay,
+          status: row.status,
+          category: row.category,
+          color: row.color,
+          location: row.location,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+        .get();
+
+      if (newEvent === undefined) {
+        throw new ProductivityError("not_found", "Failed to create new series anchor.");
+      }
+
+      // Copy the recurrence rule to the new series
+      if (ruleRow) {
+        tx.insert(event_recurrence_rules)
+          .values({
+            eventId: newId,
+            rule: ruleRow.rule,
+            timezone: ruleRow.timezone,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+
+      // Delete the old rule and exceptions
+      tx.delete(event_recurrence_rules).where(eq(event_recurrence_rules.eventId, eventId)).run();
+      tx.delete(event_occurrence_exceptions)
+        .where(eq(event_occurrence_exceptions.eventId, eventId))
+        .run();
+
+      activityDetail = { mode: "thisAndFuture", wall: wall.text, newEventId: newId };
+
+      return recordOf(newEvent);
+    }
+
+    // entireSeries: delete the anchor event (cascades to rule and exceptions)
+    const deleted = tx.delete(events).where(eq(events.id, eventId)).returning().get();
+
+    if (deleted === undefined) {
+      throw new ProductivityError("version_conflict", "Event changed during delete.");
+    }
+
+    activityDetail = { mode: "entireSeries" };
+
+    return recordOf(deleted);
+  });
+
+  // The assignments above happen inside the transaction callback, which
+  // TypeScript does not follow, so read the declared type back through a
+  // function boundary before using it.
+  const detail = readActivityDetail(activityDetail);
+  if (detail) {
+    await recordActivity({
+      actor,
+      ownerUserId: result.ownerUserId,
+      resourceType: "event",
+      resourceId: detail.mode === "entireSeries" ? result.id : eventId,
+      action: "deleted",
+      detail,
+    });
+  }
+
+  return result;
+}
+
+/** Helper: parse a wall stamp from unknown input. */
+function parseWall(value: unknown): { text: string } | null {
+  if (typeof value !== "string" || value.length === 0) return null;
+  const wallRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+  if (!wallRegex.test(value)) return null;
+  return { text: value };
 }

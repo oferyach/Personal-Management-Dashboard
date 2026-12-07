@@ -210,11 +210,9 @@ export default async function ProfilePage({
                         value="on"
                         defaultChecked={isChecked}
                         disabled={!mayEdit}
-                        className="h-4 w-4 rounded border-border text-accent focus:ring-accent"
+                        className="border-border text-accent focus:ring-accent h-4 w-4 rounded"
                       />
-                      <span className={mayEdit ? "" : "text-muted-foreground"}>
-                        {label}
-                      </span>
+                      <span className={mayEdit ? "" : "text-muted-foreground"}>{label}</span>
                     </label>
                     <div className="flex items-center gap-2">
                       <input
@@ -222,10 +220,13 @@ export default async function ProfilePage({
                         name={`holidayColor_${cat.id}`}
                         defaultValue={color}
                         disabled={!mayEdit}
-                        className="h-8 w-12 cursor-pointer rounded border border-border disabled:opacity-60"
+                        className="border-border h-8 w-12 cursor-pointer rounded border disabled:opacity-60"
                         aria-label={`${p.holidayColor} — ${label}`}
                       />
-                      <span className="ltr-island font-mono text-xs text-muted-foreground" dir="ltr">
+                      <span
+                        className="ltr-island text-muted-foreground font-mono text-xs"
+                        dir="ltr"
+                      >
                         {color}
                       </span>
                     </div>

@@ -70,7 +70,7 @@ export function Shell({
       </a>
 
       {/* Hamburger toggle — visible on all screen sizes */}
-      <label className="pmd-nav-toggle border-border bg-card rounded-(--radius-card) border px-3 py-2 text-sm cursor-pointer">
+      <label className="pmd-nav-toggle border-border bg-card cursor-pointer rounded-(--radius-card) border px-3 py-2 text-sm">
         <input
           type="checkbox"
           id="pmd-nav-toggle"
@@ -186,7 +186,10 @@ export function Shell({
             </section>
           ) : null}
 
-          <main id="main" className="w-full max-w-6xl px-5 py-8">
+          <main
+            id="main"
+            className={`w-full px-5 py-8 ${pathname === "/tasks" ? "max-w-[96rem]" : "max-w-6xl"}`}
+          >
             {children}
           </main>
         </div>

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { OBSERVER_EMAIL, OBSERVER_PASSWORD, signIn } from "./helpers";
+import { E2E_DB_PATH, OBSERVER_EMAIL, OBSERVER_PASSWORD, signIn } from "./helpers";
 
 /**
  * Hebrew-first + RTL gate (spec §4 as amended 2026-11-22).
@@ -116,7 +116,7 @@ test("measured values stay LTR inside the RTL page", async ({ page }) => {
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/$/);
   await page.goto("/status");
 
-  const fileValue = page.locator('dd[dir="ltr"]', { hasText: "./data/e2e-4100.db" });
+  const fileValue = page.locator('dd[dir="ltr"]', { hasText: E2E_DB_PATH });
   await expect(fileValue.first()).toBeVisible();
   await expect(fileValue.first()).toHaveAttribute("dir", "ltr");
 

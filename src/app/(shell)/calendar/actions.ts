@@ -4,7 +4,13 @@ import { redirect } from "next/navigation";
 
 import { ActionError, type NoticeCode } from "@/lib/actionError";
 import { mustAllow } from "@/lib/actionGuard";
-import { createEvent, deleteEvent, updateEvent } from "@/lib/events";
+import {
+  createEvent,
+  deleteEvent,
+  updateEvent,
+  editRecurrence,
+  deleteRecurrence,
+} from "@/lib/events";
 import { createEventBody, updateEventBody } from "@/lib/eventsApi";
 import { actionContext, type ActionContext } from "@/lib/requestAuth";
 import { readPreferences } from "@/lib/preferences";
@@ -47,7 +53,10 @@ function localToIso(local: string, timezone: string): string {
     // Ensure the offset has the correct format (e.g., "+2:00" → "+02:00")
     const match = offset.match(/^([+-])(\d{1,2}):?(\d{2})$/);
     if (match) {
-      offset = `${match[1]}${match[2].padStart(2, "0")}:${match[3]}`;
+      const sign = match[1] ?? "+";
+      const hours = match[2] ?? "00";
+      const minutes = match[3] ?? "00";
+      offset = `${sign}${hours.padStart(2, "0")}:${minutes}`;
     }
   }
   return `${datePart}T${timePart}${offset}`;
@@ -84,9 +93,11 @@ export async function createEventAction(formData: FormData): Promise<never> {
 
     const rawStart = formData.get("start");
     const rawEnd = formData.get("end");
-    const rawTimezone = formData.get("timezone") || undefined;
+    const rawTimezone = formData.get("timezone");
     const timezone =
-      rawTimezone === undefined || rawTimezone === "" ? readPreferences(ctx.user.id).timezone : rawTimezone;
+      typeof rawTimezone === "string" && rawTimezone !== ""
+        ? rawTimezone
+        : readPreferences(ctx.user.id).timezone;
 
     // Convert datetime-local values (no timezone) to ISO-8601 with offset.
     const start = typeof rawStart === "string" ? localToIso(rawStart, timezone) : rawStart;
@@ -148,9 +159,11 @@ export async function updateEventAction(formData: FormData): Promise<never> {
 
     const rawStart = formData.get("start");
     const rawEnd = formData.get("end");
-    const rawTimezone = formData.get("timezone") || undefined;
+    const rawTimezone = formData.get("timezone");
     const timezone =
-      rawTimezone === undefined || rawTimezone === "" ? readPreferences(ctx.user.id).timezone : rawTimezone;
+      typeof rawTimezone === "string" && rawTimezone !== ""
+        ? rawTimezone
+        : readPreferences(ctx.user.id).timezone;
 
     // Convert datetime-local values (no timezone) to ISO-8601 with offset.
     const start = typeof rawStart === "string" ? localToIso(rawStart, timezone) : rawStart;
@@ -221,5 +234,88 @@ export async function deleteEventAction(formData: FormData): Promise<never> {
     await deleteEvent(ctx.user.actor, input);
 
     return { done: "eventDeleted" };
+  });
+}
+
+/**
+ * PATCH /calendar/{id}/recurrence — edit a recurring series occurrence.
+ */
+export async function editRecurrenceAction(formData: FormData): Promise<never> {
+  return run(async (ctx) => {
+    await mustAllow(ctx, "calendar.edit.own");
+
+    const eventId = formData.get("eventId");
+    const mode = formData.get("mode");
+    const wall = formData.get("wall");
+
+    if (typeof eventId !== "string" || eventId.length === 0) {
+      throw new ActionError("invalid_input", "Event ID is required.");
+    }
+    if (typeof mode !== "string" || !["one", "thisAndFuture", "entireSeries"].includes(mode)) {
+      throw new ActionError("invalid_input", "Invalid edit mode.");
+    }
+    if ((mode === "one" || mode === "thisAndFuture") && typeof wall !== "string") {
+      throw new ActionError("invalid_input", "Wall stamp is required for this mode.");
+    }
+
+    const rawTimezone = formData.get("timezone");
+    const timezone =
+      typeof rawTimezone === "string" && rawTimezone !== ""
+        ? rawTimezone
+        : readPreferences(ctx.user.id).timezone;
+
+    const rawStart = formData.get("start");
+    const rawEnd = formData.get("end");
+    const start = typeof rawStart === "string" ? localToIso(rawStart, timezone) : rawStart;
+    const end = typeof rawEnd === "string" ? localToIso(rawEnd, timezone) : rawEnd;
+
+    await editRecurrence(ctx.user.actor, {
+      eventId,
+      mode: mode as "one" | "thisAndFuture" | "entireSeries",
+      wall: mode === "one" || mode === "thisAndFuture" ? wall : undefined,
+      title: formData.get("title"),
+      description: formData.get("description") || undefined,
+      start,
+      end,
+      timezone,
+      allDay: formData.get("allDay") === "on",
+      status: formData.get("status") || undefined,
+      category: formData.get("category") || undefined,
+      color: formData.get("color") || undefined,
+      location: formData.get("location") || undefined,
+    });
+
+    return { done: "recurrenceEdited" };
+  });
+}
+
+/**
+ * DELETE /calendar/{id}/recurrence — delete occurrences of a recurring series.
+ */
+export async function deleteRecurrenceAction(formData: FormData): Promise<never> {
+  return run(async (ctx) => {
+    await mustAllow(ctx, "calendar.edit.own");
+
+    const eventId = formData.get("eventId");
+    const mode = formData.get("mode");
+    const wall = formData.get("wall");
+
+    if (typeof eventId !== "string" || eventId.length === 0) {
+      throw new ActionError("invalid_input", "Event ID is required.");
+    }
+    if (typeof mode !== "string" || !["one", "thisAndFuture", "entireSeries"].includes(mode)) {
+      throw new ActionError("invalid_input", "Invalid delete mode.");
+    }
+    if ((mode === "one" || mode === "thisAndFuture") && typeof wall !== "string") {
+      throw new ActionError("invalid_input", "Wall stamp is required for this mode.");
+    }
+
+    await deleteRecurrence(ctx.user.actor, {
+      eventId,
+      mode: mode as "one" | "thisAndFuture" | "entireSeries",
+      wall: mode === "one" || mode === "thisAndFuture" ? wall : undefined,
+    });
+
+    return { done: "recurrenceDeleted" };
   });
 }

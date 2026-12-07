@@ -38,8 +38,11 @@ describe("append-only migration history", () => {
     const result = runMigrations();
     expect(result.ok).toBe(true);
     // Every journal entry after the approved baseline: 0000 lean, 0001 identity,
-    // 0002 productivity, 0003 events, 0004 recurrence.
-    expect(result.applied).toBe(5);
+    // 0002 productivity, 0003 events, 0004 recurrence, 0005 holiday columns,
+    // 0006 tasks + task_notes, 0007 task columns (status default, progress,
+    // parent/assignee links, due/reminder columns), 0008 projects +
+    // project_members + the nullable task→project link.
+    expect(result.applied).toBe(9);
 
     const sqlite = getSqlite();
     const tables = sqlite
@@ -51,6 +54,8 @@ describe("append-only migration history", () => {
     expect(tables.map(({ name }) => name)).toContain("event_recurrence_rules");
     expect(tables.map(({ name }) => name)).toContain("event_occurrence_exceptions");
     expect(tables.map(({ name }) => name)).toContain("event_participants");
+    expect(tables.map(({ name }) => name)).toContain("projects");
+    expect(tables.map(({ name }) => name)).toContain("project_members");
 
     const columns = sqlite.prepare("PRAGMA table_info(user_preferences)").all() as {
       name: string;

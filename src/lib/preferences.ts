@@ -192,12 +192,16 @@ export function savePreferences(userId: string, input: PreferencesInput): Prefer
       "calendar reminders",
     ),
     theme: input.theme ?? current.theme,
-    holidayCategories: input.holidayCategories !== undefined
-      ? JSON.stringify([...new Set(input.holidayCategories)])
-      : current.holidayCategories,
-    holidayColors: input.holidayColors !== undefined
-      ? JSON.stringify(input.holidayColors)
-      : current.holidayColors,
+    // JSON columns must always be bound as strings; readPreferences hands back
+    // parsed values, so re-serialise them here.
+    holidayCategories: JSON.stringify(
+      input.holidayCategories !== undefined
+        ? [...new Set(input.holidayCategories)]
+        : current.holidayCategories,
+    ),
+    holidayColors: JSON.stringify(
+      input.holidayColors !== undefined ? input.holidayColors : current.holidayColors,
+    ),
     updatedAt: now,
   };
 

@@ -14,6 +14,8 @@
  * - `color`: display color (hex)
  */
 
+import { GregYear, type HolidayEvent } from "hebcal";
+
 // ─── Type definitions ────────────────────────────────────────────────────────
 
 export interface Holiday {
@@ -62,7 +64,7 @@ const CHAG_PATTERNS = [
  */
 function normalizeHolidayName(desc: string): string {
   // Remove day suffixes like ": 1", ": 2", etc.
-  let name = desc.replace(/: \d+$/, "").replace(/: Candle \d+$/, "");
+  const name = desc.replace(/: \d+$/, "").replace(/: Candle \d+$/, "");
 
   // Map common variants
   if (name.includes("Chanukah") || name.includes("Hanukkah")) {
@@ -125,13 +127,16 @@ function normalizeHolidayName(desc: string): string {
  * Israel uses 7-day Passover (no 8th day), 1-day Shavuot (no 2nd day),
  * and 1-day Rosh Hashanah (no 2nd day — though RH is 2 days in Israel too).
  */
-function isIsraelHoliday(dateStr: string, normalizedName: string, hebrewDate: string): boolean {
+function isIsraelHoliday(hebrewDate: string): boolean {
   // Extract month and day from Hebrew date string (e.g., "22 Nisan 5787")
   const parts = hebrewDate.split(" ");
   if (parts.length < 2) return true;
 
-  const day = parseInt(parts[0], 10);
+  const dayPart = parts[0];
   const monthName = parts[1];
+  if (dayPart === undefined || monthName === undefined) return true;
+
+  const day = parseInt(dayPart, 10);
 
   // Passover: Israel has 7 days (15-21 Nisan), Diaspora has 8 days (15-22 Nisan)
   // Exclude day 22 Nisan (8th day of Passover in Diaspora)
@@ -152,10 +157,6 @@ function isIsraelHoliday(dateStr: string, normalizedName: string, hebrewDate: st
  * Get Israeli/Jewish holidays for a given Gregorian year using the hebcal library.
  */
 function israeliHolidays(year: number): Holiday[] {
-  // Dynamic import to avoid SSR issues
-  const hebcal = require("hebcal") as typeof import("hebcal");
-  const { GregYear } = hebcal;
-
   const gy = new GregYear(year);
   gy.il = true; // Use Israel calendar (7-day Passover, 1-day Shavuot, etc.)
   const allHolidays = gy.holidays;
@@ -167,7 +168,7 @@ function israeliHolidays(year: number): Holiday[] {
   keys.forEach((k) => {
     const events = allHolidays[k];
     if (!events) return;
-    events.forEach((e: import("hebcal").HolidayEvent) => {
+    events.forEach((e: HolidayEvent) => {
       const desc = e.desc[0]; // English description
       if (
         typeof desc === "string" &&
@@ -194,7 +195,7 @@ function israeliHolidays(year: number): Holiday[] {
           const hebrewName = e.desc[2] || desc;
 
           // Filter out Diaspora-only holidays (8th day Passover, 2nd day Shavuot)
-          if (!isIsraelHoliday(dateStr, normalizedName, k)) return;
+          if (!isIsraelHoliday(k)) return;
 
           // Deduplicate by date + normalized name
           const key = `${dateStr}-${normalizedName}`;
@@ -324,11 +325,35 @@ function generalHolidays(year: number): Holiday[] {
 
     // Thanksgiving (US - 4th Thursday of November, fixed for 2024-2026)
     ...(year === 2024
-      ? [{ date: m(11, 28), name: "Thanksgiving", nameHe: "יום ההודיה", category: "observances", color: "#f59e0b" }]
+      ? [
+          {
+            date: m(11, 28),
+            name: "Thanksgiving",
+            nameHe: "יום ההודיה",
+            category: "observances",
+            color: "#f59e0b",
+          },
+        ]
       : year === 2025
-        ? [{ date: m(11, 27), name: "Thanksgiving", nameHe: "יום ההודיה", category: "observances", color: "#f59e0b" }]
+        ? [
+            {
+              date: m(11, 27),
+              name: "Thanksgiving",
+              nameHe: "יום ההודיה",
+              category: "observances",
+              color: "#f59e0b",
+            },
+          ]
         : year === 2026
-          ? [{ date: m(11, 26), name: "Thanksgiving", nameHe: "יום ההודיה", category: "observances", color: "#f59e0b" }]
+          ? [
+              {
+                date: m(11, 26),
+                name: "Thanksgiving",
+                nameHe: "יום ההודיה",
+                category: "observances",
+                color: "#f59e0b",
+              },
+            ]
           : []),
 
     // Christmas
@@ -386,7 +411,12 @@ export function getHolidaysRange(fromYear: number, toYear: number): Holiday[] {
 export const HOLIDAY_CATEGORIES = [
   { id: "israeli", label: "Israeli holidays", labelHe: "חגים ישראלים", defaultColor: "#6366f1" },
   { id: "general", label: "General holidays", labelHe: "חגים כלליים", defaultColor: "#f59e0b" },
-  { id: "observances", label: "Observances", labelHe: "אירועים בינלאומיים", defaultColor: "#10b981" },
+  {
+    id: "observances",
+    label: "Observances",
+    labelHe: "אירועים בינלאומיים",
+    defaultColor: "#10b981",
+  },
 ] as const;
 
 /**

@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { ProductivityError, ProductivityErrorReason } from "./productivity";
+
 /**
  * The failure vocabulary of the JS-free forms (spec §4: forms are HTML + Server
  * Actions, so a failure has to survive a redirect, not live in component state).
@@ -34,6 +36,14 @@ export const NOTICES = [
   "event_created",
   "event_updated",
   "event_deleted",
+  /* Project mutations reach these when the service rejects one specific shape
+     of edit, and the page can act on the distinction (reload a drifted form,
+     pick another name, pick another member). */
+  "not_found",
+  "version_conflict",
+  "duplicate_project",
+  "member_is_owner",
+  "project_has_tasks",
   "failed",
 ] as const;
 
@@ -105,6 +115,30 @@ export function noticeForAuthError(error: unknown): { notice: NoticeCode; machin
       if (err?.status === 429) return { notice: "rate_limited", machineCode };
       return { notice: "failed", machineCode };
   }
+}
+
+/**
+ * Maps a productivity service failure onto a notice code. The services speak
+ * `ProductivityErrorReason`; the forms speak `NoticeCode`, and any code outside
+ * this list would be dropped by `isNoticeCode` on the way back in. Reasons with
+ * no code of their own fall through to `invalid_input`: the page cannot do
+ * anything more specific with them, the log keeps the reason.
+ */
+const PROJECT_REASONS: Partial<Record<ProductivityErrorReason, NoticeCode>> = {
+  not_found: "not_found",
+  not_authorized: "forbidden",
+  version_conflict: "version_conflict",
+  duplicate_project: "duplicate_project",
+  member_is_owner: "member_is_owner",
+};
+
+export function noticeForProjectError(error: unknown): { notice: NoticeCode; machineCode: string } {
+  const err = error as Partial<ProductivityError>;
+  const mapped = err.reason !== undefined ? PROJECT_REASONS[err.reason] : undefined;
+  return {
+    notice: mapped ?? "invalid_input",
+    machineCode: String(err.reason ?? "project_action_failed"),
+  };
 }
 
 /** Query-string notice codes are user-controlled; only known keys are rendered. */

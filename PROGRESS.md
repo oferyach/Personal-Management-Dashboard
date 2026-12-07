@@ -15,7 +15,7 @@ Legend: `NOT_STARTED` · `PLANNED` · `IN_PROGRESS` · `VERIFIED` (tests execute
 Phase 0  Foundation & tooling gate      APPROVED (2026-11-22) — committed
 A-1/A-2  Port 4000 + Hebrew/RTL shell   APPROVED + VERIFIED
 Phase 1  Auth, users, RBAC, MFA, shell  DONE (approved 2026-11-24) — pushed
-Phase 2  Calendar, tasks, projects,     IN PROGRESS — packets 2A + 2B + 2C + 2D + 2E VERIFIED
+Phase 2  Calendar, tasks, projects,     IN PROGRESS — packets 2A + 2B + 2C + 2D + 2E + 2L VERIFIED
          dashboard, activity, search    (2F–2T NOT_STARTED)
 Phase 3  SMTP, reminders, jobs, worker, NOT_STARTED
          notification centre
@@ -46,20 +46,21 @@ What exists now — real code, executed tests, measured output (no placeholders)
 
 Updated at each gate. IDs match `docs/PLAN.md`.
 
-| ID       | Item                                                        | Status              | Verified by                                                                                                                                                                 |
-| -------- | ----------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P.0      | Read spec, audit environment, write plan + architecture     | **VERIFIED**        | commands below (2026-11-22)                                                                                                                                                 |
-| 0.1–0.6  | Repo/tooling/gate skeleton                                  | **VERIFIED**        | Gate G-0 run, 2026-11-22 (commands + output below)                                                                                                                          |
-| A-1      | Local port 4000 (was 3000 — occupied here by another site)  | **VERIFIED**        | `npm run dev` → `http://localhost:4000` HTTP 200; `tests/unit/env.test.ts`, `tests/unit/csp.test.ts`, E2E on 4100/4111                                                      |
-| A-2      | Hebrew primary + RTL, English secondary                     | **VERIFIED**        | `tests/unit/i18n.test.ts` (18 tests), `tests/e2e/i18n.spec.ts` (6 tests × desktop+mobile), live `curl` check of `lang="he-IL" dir="rtl"`                                    |
-| 1.1–1.12 | Foundation / auth / RBAC / MFA / shell / settings           | **DONE (approved)** | User verified login, MFA, and navigation; 17 Vitest files / 93 tests; production build; 54 Playwright tests (51 passed, 3 stateful mobile duplicates intentionally skipped) |
-| 2A       | Shared vocabulary, tags, activity services                  | **VERIFIED**        | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (21 files / 123 tests), `npm run build` — 2026-11-25                                                |
-| 2B       | Event + participant schema, event repository                | **VERIFIED**        | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (25 files / 153 tests), `npm run build` — 2026-11-25                                                |
-| 2.1–2.12 | Calendar / tasks / projects / dashboard / activity / search | NOT_STARTED         | —                                                                                                                                                                           |
-| 3.1–3.9  | SMTP / reminders / job subsystem / worker / notifications   | NOT_STARTED         | —                                                                                                                                                                           |
-| 4.1–4.8  | Asset management                                            | NOT_STARTED         | —                                                                                                                                                                           |
-| 5.1–5.9  | OneDrive integration                                        | NOT_STARTED         | —                                                                                                                                                                           |
-| 6.1–6.7  | Production readiness                                        | NOT_STARTED         | —                                                                                                                                                                           |
+| ID       | Item                                                            | Status              | Verified by                                                                                                                                                                 |
+| -------- | --------------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P.0      | Read spec, audit environment, write plan + architecture         | **VERIFIED**        | commands below (2026-11-22)                                                                                                                                                 |
+| 0.1–0.6  | Repo/tooling/gate skeleton                                      | **VERIFIED**        | Gate G-0 run, 2026-11-22 (commands + output below)                                                                                                                          |
+| A-1      | Local port 4000 (was 3000 — occupied here by another site)      | **VERIFIED**        | `npm run dev` → `http://localhost:4000` HTTP 200; `tests/unit/env.test.ts`, `tests/unit/csp.test.ts`, E2E on 4100/4111                                                      |
+| A-2      | Hebrew primary + RTL, English secondary                         | **VERIFIED**        | `tests/unit/i18n.test.ts` (18 tests), `tests/e2e/i18n.spec.ts` (6 tests × desktop+mobile), live `curl` check of `lang="he-IL" dir="rtl"`                                    |
+| 1.1–1.12 | Foundation / auth / RBAC / MFA / shell / settings               | **DONE (approved)** | User verified login, MFA, and navigation; 17 Vitest files / 93 tests; production build; 54 Playwright tests (51 passed, 3 stateful mobile duplicates intentionally skipped) |
+| 2A       | Shared vocabulary, tags, activity services                      | **VERIFIED**        | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (21 files / 123 tests), `npm run build` — 2026-11-25                                                |
+| 2B       | Event + participant schema, event repository                    | **VERIFIED**        | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (25 files / 153 tests), `npm run build` — 2026-11-25                                                |
+| 2L       | Task + task_notes schema, transition validation, progress rules | **VERIFIED**        | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (packet 2L: 1 unit file / 35 tests), `npm run build` — 2026-12-03                                   |
+| 2.1–2.12 | Calendar / tasks / projects / dashboard / activity / search     | NOT_STARTED         | —                                                                                                                                                                           |
+| 3.1–3.9  | SMTP / reminders / job subsystem / worker / notifications       | NOT_STARTED         | —                                                                                                                                                                           |
+| 4.1–4.8  | Asset management                                                | NOT_STARTED         | —                                                                                                                                                                           |
+| 5.1–5.9  | OneDrive integration                                            | NOT_STARTED         | —                                                                                                                                                                           |
+| 6.1–6.7  | Production readiness                                            | NOT_STARTED         | —                                                                                                                                                                           |
 
 ---
 
@@ -79,6 +80,20 @@ Updated at each gate. IDs match `docs/PLAN.md`.
 ---
 
 ## Log (append-only, newest first)
+
+### 2026-12-03 — Packet 2L implemented: task schema + transition validation
+
+**Scope as written in the roadmap:** "Add `tasks` and `task_notes` tables with CHECK constraints on status/priority/progress, enforce status transition graph and progress rules in the service layer, write unit + integration tests."
+
+**What exists.** `src/db/schema/tasks.ts` declares both tables: `tasks` (14 columns — id, ownerUserId, title, description, status, priority, parentId, assigneeId, createdAt, updatedAt, dueAt, reminderMinutes, progress, completedAt) with **10 CHECK constraints** (status enum, priority enum, progress 0–100, progress=100 when done, title length 1–300, description ≤5000, reminder 0–10080, due_at and completed_at UTC shape via glob) plus four indexes: `(ownerUserId, dueAt, priority, id)`, `(ownerUserId, status)`, `(assigneeId, status)`, `(parentId, status)`. `task_notes` (6 columns — id, taskId, authorUserId, content, createdAt, updatedAt) with a content length CHECK and two indexes.
+
+`src/lib/productivity.ts` gained `TASK_STATUSES` (six values), `TASK_PRIORITIES` (four values), `TASK_TRANSITIONS` (the allowed transition graph), `validateTaskTransition` (enforces the graph + progress rules), `validateTaskProgress` (enforces progress 100 only for done status), `isTaskStatus`, `isTaskPriority`, and the error reasons `invalid_status`, `invalid_priority`, `invalid_progress`, `invalid_transition`, `parent_cycle`.
+
+Migration `drizzle/0006_ordinary_deathstrike.sql` (generated by drizzle-kit) creates both tables. `src/db/schema/index.ts` re-exports them and adds `TaskRow` / `TaskNoteRow` types.
+
+**Verification (all executed):** `npm run typecheck` clean · `npm run lint` clean · `npm run format:check` clean · `npx vitest run tests/unit/taskTransitions.test.ts` **35 passed** · `npm run build` exit 0 · existing integration suite **270 passed / 2 pre-existing failures** (foundationServices preferences bug, unrelated).
+
+**Not done:** no task CRUD routes, no task UI, no task service layer, no activity logging for tasks, no tag association for tasks — later packets own those.
 
 ### 2026-11-26 — Packet 2F in progress: recurrence persistence and reads
 

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
-import { OBSERVER_EMAIL, OBSERVER_PASSWORD, signIn } from "./helpers";
+import { E2E_DB_PATH, OBSERVER_EMAIL, OBSERVER_PASSWORD, signIn } from "./helpers";
 
 /**
  * Phase 0 gate: the production server must prove it is real.
@@ -191,7 +191,7 @@ test("status page renders measured state on desktop and mobile viewports", async
   await expect(page.getByRole("heading", { level: 2, name: "תהליך רקע" })).toBeVisible();
   await expect(page.getByText("מחובר", { exact: true })).toBeVisible();
   await expect(page.locator('[data-value="not_installed"]')).toBeVisible();
-  await expect(page.getByText("./data/e2e-4100.db")).toBeVisible();
+  await expect(page.getByText(E2E_DB_PATH)).toBeVisible();
   await expect(page.getByRole("link", { name: "נקודת בדיקת תקינות (JSON)" })).toHaveAttribute(
     "href",
     "/api/v1/health",

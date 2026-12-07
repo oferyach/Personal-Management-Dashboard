@@ -54,3 +54,11 @@ tokens*.txt
 
 # Agent session artifacts
 .pi/
+.tmp/
+tmp/
+tests/scratch/
+
+# Local browser/debug captures
+body.html
+tasks*.html
+jar*.txt
