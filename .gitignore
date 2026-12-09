@@ -30,6 +30,10 @@ data/
 .probe.db*
 .probe-*
 
+# Test scratch directory: throwaway databases, and since phase 4B the asset blobs
+# tests upload (dataDir is derived from DATABASE_PATH, so they land here).
+.test-tmp/
+
 # Test + coverage output
 coverage/
 test-results/

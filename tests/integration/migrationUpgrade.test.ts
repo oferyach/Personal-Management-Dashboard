@@ -42,8 +42,9 @@ describe("append-only migration history", () => {
     // 0006 tasks + task_notes, 0007 task columns (status default, progress,
     // parent/assignee links, due/reminder columns), 0008 projects +
     // project_members + the nullable task→project link), 0009 asset domain
-    // (assets, sources, files, extracted/provider metadata, collections).
-    expect(result.applied).toBe(10);
+    // (assets, sources, files, extracted/provider metadata, collections), 0010 the
+    // content hash that lets two uploads of one image share a stored blob.
+    expect(result.applied).toBe(11);
 
     const sqlite = getSqlite();
     const tables = sqlite
@@ -69,6 +70,23 @@ describe("append-only migration history", () => {
       name: string;
     }[];
     expect(columns.map(({ name }) => name)).toContain("theme");
+
+    // Added after the baseline, so an upgraded database has to gain it like any other.
+    // Nullable because existing rows predate the hash and are not backfilled here.
+    const assetFileColumns = sqlite.prepare("PRAGMA table_info(asset_files)").all() as {
+      name: string;
+      notnull: number;
+    }[];
+    const contentHash = assetFileColumns.find(({ name }) => name === "content_hash");
+    expect(contentHash).toBeDefined();
+    expect(contentHash?.notnull).toBe(0);
+
+    const indexes = sqlite
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'asset_files_content_hash_idx'",
+      )
+      .all() as { name: string }[];
+    expect(indexes).toHaveLength(1);
 
     const baseline = sqlite
       .prepare("SELECT value FROM system_meta WHERE key = 'app.schema_baseline'")

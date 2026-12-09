@@ -150,6 +150,13 @@ export const assetFiles = sqliteTable(
       .references(() => assets.id, { onDelete: "cascade" }),
     kind: text("kind").notNull(),
     storagePath: text("storage_path").notNull(),
+    /**
+     * SHA-256 of the stored bytes (phase 4B). Nullable because rows written
+     * before the column existed have no hash to report, and the schema does not
+     * guess: NULL means "not recorded", not "zero". The upload path always fills
+     * it, and it is the key two uploads of one file are deduplicated on.
+     */
+    contentHash: text("content_hash"),
     mimeType: text("mime_type").notNull().default(""),
     byteSize: integer("byte_size").notNull().default(0),
     /** Filesystem timestamps when known; NULL means unknown, never guessed. */
@@ -164,6 +171,9 @@ export const assetFiles = sqliteTable(
     ),
     check("asset_files_byte_size_chk", sql`${table.byteSize} >= 0`),
     index("asset_files_asset_idx").on(table.assetId),
+    // Dedupe asks "does a file with these bytes already exist, and where"; without
+    // this index every upload would scan the table.
+    index("asset_files_content_hash_idx").on(table.contentHash),
     // One row per kind per asset: a second original, or a second thumbnail,
     // would make it ambiguous which file the UI is serving.
     uniqueIndex("asset_files_asset_kind_unique").on(table.assetId, table.kind),

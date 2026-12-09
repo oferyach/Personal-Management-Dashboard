@@ -307,6 +307,7 @@ export const en: Dictionary = {
     impersonation_started: "Impersonation started",
     impersonation_stopped: "Impersonation stopped",
     rate_limited: "Rate limited",
+    asset_uploaded: "Asset uploaded",
   },
 
   calendar: {

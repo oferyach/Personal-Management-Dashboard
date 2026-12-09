@@ -315,6 +315,7 @@ export const he = {
     impersonation_started: "התחזות הוחלה",
     impersonation_stopped: "התחזות הופסקה",
     rate_limited: "מגבלת קצב",
+    asset_uploaded: "העלאת נכס",
   },
 
   calendar: {

@@ -45,6 +45,7 @@ export const AUDIT_ACTIONS = [
   "impersonation_started",
   "impersonation_stopped",
   "rate_limited",
+  "asset_uploaded",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
