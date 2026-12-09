@@ -2,97 +2,99 @@
 
 ## Current objective
 
-Deliver the bilingual Hebrew/English Personal Management Dashboard on Next.js 16. The current
-stage connects Tasks and Projects in the editable task workflow and improves task-grid date and
-desktop layout usability.
+Deliver the local AI/asset platform described in `docs/LOCAL_AI_ROADMAP.md` on top of the approved
+phase 0–2 foundation: durable asset storage, provenance-tracked metadata, search, and the later
+local-AI pipeline. Current packet: **4A — asset schema and invariants**.
 
 ## Essential architecture decisions
 
-- Project writes use Server Actions; authorization and validation remain in `src/lib/projects.ts`.
-- Project task statistics are calculated from the current task records, not duplicated in project
-  storage. Manual progress remains stored when computed progress is selected.
-- The Projects page is a Server Component. Search/filter state and the selected project are encoded
-  in the URL, so the page works without client-side state or JavaScript-only controls.
-- Date/time inputs use `datetime-local`; conversion to and from UTC uses the signed-in user's saved
-  time zone.
-- User and task selectors display names/titles while submitting stable IDs. Destructive deletion
-  requires a separate confirmation state.
-- Shared form fields use uncontrolled defaults so React 19 does not render editable inputs as
-  read-only.
-- Task create/edit/inline-save forms submit a project ID to the existing authorized project
-  assignment service; the UI only displays project names.
-- Stored UTC task deadlines are converted to the signed-in user's wall time before populating
-  `datetime-local`, then converted back to UTC by the Server Action.
+- Asset identity, lifecycle, and organization live in SQLite; the bytes never do. Filesystem
+  removal is a separate, explicitly authorized storage operation (4I/4J), so deleting a database row
+  is never a destructive disk operation.
+- Metadata is split by provenance: `asset_metadata_extracted` describes the actual file,
+  `asset_metadata_provider` describes what a cloud provider reported. The two are never merged, so
+  every value stays traceable to its origin. Unknown metadata stays NULL — nothing is guessed.
+- Schema conventions follow the existing tables: text primary keys from `randomUUID`, ISO-8601 UTC
+  timestamp strings written by the service layer (no database defaults), surrogate id plus a unique
+  index for logical uniqueness.
+- `asset_sources.account_id` is a plain text column, not a foreign key. The account it refers to is
+  defined by the phase 5C credential store; pointing it at the legacy Better Auth `accounts` table
+  now would invent a relationship that packet has not specified.
+- Ownership is one column per root (`assets.owner_user_id`, `collections.owner_user_id`); child rows
+  reach the owner through their parent. SQLite cannot assert that a `collection_items` row's two
+  sides share an owner, so that check belongs to the phase 4F service layer.
+- Migration history stays append-only: 4A is `0009_asset_metadata_schema`, a pure create migration.
 
 ## Completed stages
 
-1. Phase 0 foundation, authentication, MFA, database, shell, localization, and authorization.
-2. Task schema/services, filtering, CRUD, transitions, recurrence behavior, and editable grid.
-3. Project persistence and service layer: CRUD, optimistic version checks, owner/member access,
-   task assignment, statistics, and project-safe deletion.
-4. Projects page implementation and usability pass:
-   - search-first filters, advanced status/sort controls, project cards, pagination, and empty/error
-     states;
-   - focused project detail with progress, task counts, overdue count, dates, and next deadline;
-   - on-demand create/edit forms with bounded progress and time-zone-correct date values;
-   - named member and task selectors, inline remove/detach controls, and the owner shown clearly;
-   - explicit delete confirmation and a visible block when tasks remain attached;
-   - persistent action success/error feedback that keeps the selected project open;
-   - complete English/Hebrew copy, RTL rendering, localized statuses, and responsive styling.
-5. Public task records now expose `projectId`, allowing the UI to distinguish unassigned tasks
-   without direct database access.
-6. Task/Project integration and task-list usability:
-   - Project column with named selectors in the editable grid;
-   - project selection in task create and edit forms;
-   - timezone-correct due values and localized due tooltips;
-   - repaired calendar-day selection that preserves a valid `HH:mm` value;
-   - explicit deadline clearing through task updates;
-   - Tasks-only desktop content width increased from 72rem to 96rem.
+1. Phase 0 foundation, authentication, MFA, database, localization, and authorization.
+2. Task schema/services, filtering, CRUD, transitions, recurrence, and editable grid.
+3. Project persistence, access control, task assignment, statistics, and project-safe deletion.
+4. Responsive Projects page with localized CRUD, membership, task assignment, and progress views.
+5. Tasks/Projects integration: project column/selectors, time-zone-correct due dates, calendar-time
+   preservation, and a wider desktop task grid.
+6. Application-shell modernization: icon navigation with persistent desktop sidebar, RTL/LTR mobile
+   drawer, top-bar account menu, and server-rendered system/light/dark themes. _(Uncommitted — see
+   outstanding tasks.)_
+7. **Phase 4A — asset schema and invariants** (committed as `e50d26f`).
 
 ## Current implementation stage
 
-Task/Project integration is implemented and verified on the authenticated port-4000 server. The
-live task grid shows a Project column with “No project” and accessible project names; create and edit
-forms expose the same selector. A stored `16:07Z` deadline correctly renders as `18:07` in the saved
-Asia/Jerusalem timezone. The calendar popover preserves the time and produces a valid single-`T`
-value. The desktop grid grew from 1,070px to 1,454px with no grid overflow at the checked viewport.
+Phase 4A is implemented and committed. Seven tables were added in `0009_asset_metadata_schema`:
+`assets`, `asset_sources`, `asset_files`, `asset_metadata_extracted`, `asset_metadata_provider`,
+`collections`, `collection_items`.
+
+Invariants enforced in the schema and covered by tests:
+
+- one `original` file per asset, and one row per derived file kind;
+- one extracted-metadata row per asset, one provider-metadata row per source;
+- a provider source may not carry a remote id without the account that owns it;
+- a provider item cannot be attached to two assets (partial unique index over remote ids only, so
+  unrelated local uploads are unaffected);
+- collection names are unique per owner but may repeat across owners;
+- deleting an asset cascades to its sources, files, and metadata; deleting a collection removes only
+  memberships and never the assets.
+
+Not enforced by the schema and deferred to later packets: cross-table owner agreement (4F),
+dedupe-by-content (4B), index lifecycle transitions, and filesystem byte removal (4I/4J).
 
 ## Files materially changed in this stage
 
-- `src/app/(shell)/tasks/page.tsx`
-- `src/app/(shell)/tasks/gridTable.tsx`
-- `src/app/(shell)/tasks/actions.ts`
-- `src/components/Shell.tsx`
-- `src/lib/tasks.ts`
-- `src/i18n/dictionaries/en.ts`
-- `src/i18n/dictionaries/he.ts`
-- `tests/integration/tasksListFilters.test.ts`
-- `tests/e2e/tasksGridEditing.spec.ts`
+- `src/db/schema/assets.ts` (new)
+- `src/db/schema/index.ts`
+- `drizzle/0009_asset_metadata_schema.sql` (new)
+- `drizzle/meta/0009_snapshot.json` (new)
+- `drizzle/meta/_journal.json`
+- `tests/integration/assetSchema.test.ts` (new)
+- `tests/integration/authSpike.test.ts` — expected table list extended
+- `tests/integration/migrationUpgrade.test.ts` — migration count 9 → 10, asset tables asserted
 - `PROJECT_STATUS.md`
 
 ## Validation
 
-- `npx tsc --noEmit` — passed.
-- Repository-wide TypeScript, ESLint, and Prettier checks — passed.
-- `npx vitest run` — 34 files / 329 tests passed.
-- Authenticated desktop browser check on `http://127.0.0.1:4000/tasks` — passed; Project column,
-  selectors, timezone conversion, calendar picker, and 96rem route width verified.
+- `npm run typecheck` — passed.
+- `npm run lint` — passed.
+- `npm run format:check` — passed.
+- `npm test` — 35 files / 343 tests passed (includes the 14 new asset schema tests).
+- `npm run build` — passed.
+- Migration state verified against `data/app.db`: it held migrations 0000–0008 with no asset tables,
+  so `0009` applies cleanly.
 
 ## Outstanding tasks and known issues
 
-- A project-specific Playwright workflow is still needed for browser-level mutation coverage in an
-  isolated database: create → edit → add/remove a second user → attach/detach a disposable task →
-  delete. The service layer already covers these mutations; live destructive testing was not run
-  against the user's real data.
-- A fresh production build was not run while the active port-4000 server and previously documented
-  `.next/standalone` SQLite locks remain in use. Do not stop those processes without authorization.
-- Existing non-project E2E failures remain in the calendar and obsolete Phase 0 sidebar specs.
-- The updated Tasks Playwright spec was extended for the project control and due-date picker but was
-  not run because the production E2E harness depends on the locked standalone build.
-- The worktree contains substantial local-AI changes and temporary debug artifacts unrelated to
-  this stage. They were preserved and require separate review before any broad commit.
+- `npm run test:e2e` reports 8 failures (auth MFA ×3, calendar, eventsApi, phase0 sidebar,
+  tasksGridEditing). **These are pre-existing and unrelated to 4A**: re-running
+  `tests/e2e/auth.spec.ts` and `phase0.spec.ts` with the entire 4A change set stashed reproduces the
+  same 3 auth failures. They come from the uncommitted shell/i18n work below.
+- Uncommitted work in the tree from the shell/modernization task: `Shell.tsx`, `SidebarNav.tsx`,
+  `NavIcon.tsx`, `globals.css`, `(shell)/layout.tsx`, `(shell)/actions.ts`, `settings/*`,
+  `LanguageDropdown.tsx`, `roadmap.ts`, `tests/e2e/i18n.spec.ts`, `tests/e2e/phase0.spec.ts`. The
+  failing e2e specs expect the old role-selector markup and post-MFA redirect behaviour.
+- `TabLinks` in `src/components/forms.tsx` still reads `pathname` from the server and keeps the same
+  stale-highlight behaviour after a soft navigation.
+- Production startup still requires the documented `SESSION_SECRET` and `APP_ENCRYPTION_KEY`.
 
 ## Next concrete implementation step
 
-Clear the known standalone-build locks with user authorization, run a clean production build, then
-run the updated Tasks spec and the complete E2E suite.
+Phase 4B — content dedupe: perceptual/content hashing on ingest with the uniqueness rules and tests
+the roadmap specifies, reusing `asset_sources` for provider-side identity.
