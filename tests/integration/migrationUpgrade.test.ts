@@ -41,8 +41,9 @@ describe("append-only migration history", () => {
     // 0002 productivity, 0003 events, 0004 recurrence, 0005 holiday columns,
     // 0006 tasks + task_notes, 0007 task columns (status default, progress,
     // parent/assignee links, due/reminder columns), 0008 projects +
-    // project_members + the nullable task→project link.
-    expect(result.applied).toBe(9);
+    // project_members + the nullable task→project link), 0009 asset domain
+    // (assets, sources, files, extracted/provider metadata, collections).
+    expect(result.applied).toBe(10);
 
     const sqlite = getSqlite();
     const tables = sqlite
@@ -56,6 +57,13 @@ describe("append-only migration history", () => {
     expect(tables.map(({ name }) => name)).toContain("event_participants");
     expect(tables.map(({ name }) => name)).toContain("projects");
     expect(tables.map(({ name }) => name)).toContain("project_members");
+    expect(tables.map(({ name }) => name)).toContain("assets");
+    expect(tables.map(({ name }) => name)).toContain("asset_sources");
+    expect(tables.map(({ name }) => name)).toContain("asset_files");
+    expect(tables.map(({ name }) => name)).toContain("asset_metadata_extracted");
+    expect(tables.map(({ name }) => name)).toContain("asset_metadata_provider");
+    expect(tables.map(({ name }) => name)).toContain("collections");
+    expect(tables.map(({ name }) => name)).toContain("collection_items");
 
     const columns = sqlite.prepare("PRAGMA table_info(user_preferences)").all() as {
       name: string;

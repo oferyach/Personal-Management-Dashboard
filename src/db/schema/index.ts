@@ -10,6 +10,15 @@ import {
 import { activity_log, tag_links, tags } from "./productivity";
 import { project_members, projects } from "./projects";
 import { event_participants, events } from "./events";
+import {
+  assetFiles,
+  assetMetadataExtracted,
+  assetMetadataProvider,
+  assetSources,
+  assets,
+  collectionItems,
+  collections,
+} from "./assets";
 import { systemMeta } from "./systemMeta";
 import { task_notes, tasks } from "./tasks";
 
@@ -43,6 +52,13 @@ export const schema = {
   task_notes,
   projects,
   project_members,
+  assets,
+  assetSources,
+  assetFiles,
+  assetMetadataExtracted,
+  assetMetadataProvider,
+  collections,
+  collectionItems,
 } as const;
 
 export * from "./auth";
@@ -52,6 +68,7 @@ export * from "./productivity";
 export * from "./systemMeta";
 export * from "./tasks";
 export * from "./projects";
+export * from "./assets";
 
 export type Schema = typeof schema;
 export type SystemMetaRow = typeof systemMeta.$inferSelect;
@@ -64,3 +81,10 @@ export type TaskRow = typeof tasks.$inferSelect;
 export type TaskNoteRow = typeof task_notes.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
 export type ProjectMemberRow = typeof project_members.$inferSelect;
+export type AssetRow = typeof assets.$inferSelect;
+export type AssetSourceRow = typeof assetSources.$inferSelect;
+export type AssetFileRow = typeof assetFiles.$inferSelect;
+export type AssetMetadataExtractedRow = typeof assetMetadataExtracted.$inferSelect;
+export type AssetMetadataProviderRow = typeof assetMetadataProvider.$inferSelect;
+export type CollectionRow = typeof collections.$inferSelect;
+export type CollectionItemRow = typeof collectionItems.$inferSelect;
