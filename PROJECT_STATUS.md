@@ -4,7 +4,7 @@
 
 Deliver the local AI/asset platform described in `docs/LOCAL_AI_ROADMAP.md` on top of the approved
 phase 0–2 foundation: durable asset storage, provenance-tracked metadata, search, and the later
-local-AI pipeline. Current packet: **4B — safe local upload and storage**.
+local-AI pipeline. Current packet: **4C — metadata extraction**.
 
 ## Essential architecture decisions
 
@@ -23,8 +23,8 @@ local-AI pipeline. Current packet: **4B — safe local upload and storage**.
 - Ownership is one column per root (`assets.owner_user_id`, `collections.owner_user_id`); child rows
   reach the owner through their parent. SQLite cannot assert that a `collection_items` row's two
   sides share an owner, so that check belongs to the phase 4F service layer.
-- Migration history stays append-only: 4A is `0009_asset_metadata_schema` and 4B is
-  `0010_asset_content_hash`, both additive.
+- Migration history stays append-only: 4A is `0009_asset_metadata_schema`, 4B is
+  `0010_asset_content_hash`, and 4C is `0011_asset_metadata_orientation`, all additive.
 - Uploaded bytes are addressed by content hash, not by name: `asset_files.content_hash` plus an index
   makes "same bytes again" a second asset row sharing one blob. Dedupe therefore cannot regress when
   the path scheme changes.
@@ -54,8 +54,25 @@ local-AI pipeline. Current packet: **4B — safe local upload and storage**.
    outstanding tasks.)_
 7. **Phase 4A — asset schema and invariants** (committed as `e50d26f`).
 8. **Phase 4B — safe local upload and storage** (committed as `1679b79`).
+9. **Phase 4C — metadata extraction** (committed as `df8fdda`).
 
 ## Current implementation stage
+
+Phase 4C is implemented, verified, and committed as `df8fdda`.
+
+- `src/lib/assetMetadata.ts` (new) — `extractImageMetadata` reads a stored blob through a read stream
+  and returns only what the decoder actually reported: format, MIME type, byte size, dimensions,
+  duration, EXIF orientation, capture date, plus an `extractor` tag and the wall-clock time of the read.
+  Anything the file does not carry stays `null`. Orientation is accepted only in the 1–8 range a JPEG
+  can hold, and a capture date is normalised to `YYYY-MM-DDTHH:mm:ss` with **no** `Z`: EXIF gives a
+  wall-clock time with no zone, and stamping UTC on it would misstate when the photo was taken.
+- Extraction is best-effort by design. A decode failure is logged at `warn` and returns `undefined`,
+  so an unreadable description never fails an upload that already stored its bytes.
+- `src/lib/assets.ts` — `uploadAsset` now writes the extracted row in the same transaction as the
+  asset, source, and file rows. `asset_metadata_provider` is untouched: extracted facts and provider
+  claims stay in separate tables so every value keeps its provenance.
+- `drizzle/0011_asset_metadata_orientation.sql` (new) — rebuilds `asset_metadata_extracted` to add
+  `orientation` (checked 1–8). `duration_ms` and `captured_at` already existed from 4A.
 
 Phase 4B is implemented, verified, and committed as `1679b79`. Three layers were added:
 
@@ -108,6 +125,17 @@ lifecycle transitions, metadata extraction, and filesystem byte removal (4I/4J).
 - `tests/integration/migrationUpgrade.test.ts` — migration count 9 → 10, asset tables asserted
 - `PROJECT_STATUS.md`
 
+Phase 4C:
+
+- `src/lib/assetMetadata.ts` (new)
+- `src/lib/assets.ts` — extraction wired into the upload transaction
+- `src/db/schema/assets.ts` — `orientation` column and its 1–8 check
+- `drizzle/0011_asset_metadata_orientation.sql`, `drizzle/meta/0011_snapshot.json` (new)
+- `drizzle/meta/_journal.json`
+- `tests/unit/assetMetadata.test.ts` (new)
+- `tests/integration/assetUpload.test.ts` — extraction assertions
+- `tests/integration/migrationUpgrade.test.ts` — migration count 11 → 12
+
 Phase 4B (committed as `1679b79`):
 
 - `src/lib/assetMedia.ts` (new)
@@ -136,6 +164,14 @@ Phase 4A:
 - Migration state verified against `data/app.db`: it held migrations 0000–0008 with no asset tables,
   so `0009` applies cleanly.
 
+Phase 4C:
+
+- `npm run typecheck`, `npm run lint` — passed.
+- `npm test` — 38 files / 399 tests passed (adds 21 extraction tests: 14 unit, 7 integration).
+- `npx drizzle-kit generate` reports no schema changes, so the committed snapshot matches the schema.
+- `data/app.db` still records 11 migrations, so `0011` is pending and applies at next startup;
+  `migrationUpgrade.test.ts` proves that path against a Phase 0 baseline.
+
 Phase 4B:
 
 - `npm run typecheck` — passed.
@@ -160,6 +196,13 @@ Phase 4B:
 - Production startup still requires the documented `SESSION_SECRET` and `APP_ENCRYPTION_KEY`.
 - Phase 4B has no UI: nothing lists or previews assets yet, so the two routes are reachable only by
   API client. `assets.owner_user_id` is checked on download but there is no listing endpoint.
+- Extraction reads the bytes it just stored, so a large upload decodes twice. Acceptable for 4C; a
+  thumbnail/derived-render packet is the natural place to avoid the second pass.
+- No EXIF beyond orientation and capture date is kept. Maker notes, lens, GPS, and colour profile are
+  not extracted: GPS in particular is personal data that needs its own decision before it is stored.
+- Orientation is recorded but nothing _applies_ it yet. The 4B download route serves stored bytes as-is,
+  so a rotated JPEG still looks rotated to a viewer that ignores EXIF. Baking orientation in (or
+  stripping it after applying) belongs with the preview/render work.
 - The Activity page's audit-action labels are typed as a closed record, so any future audit action
   must add a label to both dictionaries before it compiles. `1679b79` does this; a packet that adds
   an action without the labels will fail `npm run typecheck`, not silently render a missing key.
@@ -171,7 +214,7 @@ Phase 4B:
 
 ## Next concrete implementation step
 
-Commit `PROJECT_STATUS.md`, then phase 4C — metadata extraction (dimensions, format facts, and any
-EXIF the file actually carries) written to `asset_metadata_extracted`, leaving
-`asset_metadata_provider` untouched. The two HTTP routes currently have no route-level test; they are
-covered through the service, so an e2e upload/download spec is the other candidate if it lands first.
+Phase 4D — video metadata capability: detect `ffprobe`, extract duration/resolution for supported
+fixtures, and store an explicit `unavailable` when the executable is absent or the probe fails. Never
+transcode. The two HTTP routes still have no route-level test; they are covered through the service, so
+an e2e upload/download spec is the other candidate if it lands first.
