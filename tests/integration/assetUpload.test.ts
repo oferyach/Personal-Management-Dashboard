@@ -14,14 +14,16 @@ import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import sharp from "sharp";
 import { eq } from "drizzle-orm";
 
 import { createFirstAdmin } from "@/lib/adminBootstrap";
 import { closeDatabase, getDb } from "@/db/client";
-import { assetFiles, assets } from "@/db/schema";
+import { assetFiles, assetMetadataExtracted, assets } from "@/db/schema";
 import { getConfig } from "@/lib/env";
 import { ActionError } from "@/lib/actionError";
 import { assetBytesFor, displayNameFor, uploadAsset, type UploadActor } from "@/lib/assets";
+import { METADATA_EXTRACTOR } from "@/lib/assetMetadata";
 import { resolveStoredPath } from "@/lib/assetStorage";
 import { resetAuthInstance } from "@/lib/auth";
 import { actionContextFor } from "../helpers/signedIn";
@@ -214,6 +216,104 @@ describe("uploadAsset", () => {
       }),
     );
     expect(uploaded.name).toBe("untitled.png");
+  });
+});
+
+describe("uploadAsset metadata extraction", () => {
+  /** Reads the extracted-metadata row for an uploaded asset, if there is one. */
+  async function metadataFor(assetId: string) {
+    const [row] = await getDb()
+      .select()
+      .from(assetMetadataExtracted)
+      .where(eq(assetMetadataExtracted.assetId, assetId));
+    return row;
+  }
+
+  it("records dimensions, provenance and a timestamp for a PNG", async () => {
+    const uploaded = await uploadAsset(owner, pngFile());
+    const metadata = await metadataFor(uploaded.assetId);
+
+    expect(metadata).toBeDefined();
+    expect(metadata).toMatchObject({
+      format: "png",
+      mimeType: "image/png",
+      byteSize: PNG.byteLength,
+      width: 1,
+      height: 1,
+      extractor: METADATA_EXTRACTOR,
+    });
+    expect(metadata?.extractedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("leaves orientation and capture date null for a format that has no EXIF", async () => {
+    // PNG has no EXIF block. The columns stay null instead of picking up 1 for
+    // "normal" or the upload time for "captured".
+    const uploaded = await uploadAsset(owner, pngFile());
+    const metadata = await metadataFor(uploaded.assetId);
+
+    expect(metadata?.orientation).toBeNull();
+    expect(metadata?.capturedAt).toBeNull();
+  });
+
+  it("records orientation and capture date read from JPEG EXIF", async () => {
+    const jpeg = await sharp({
+      create: { width: 4, height: 3, channels: 3, background: { r: 5, g: 6, b: 7 } },
+    })
+      .withMetadata({
+        orientation: 6,
+        exif: { IFD0: { DateTime: "2024:03:04 05:06:07" } },
+      })
+      .jpeg()
+      .toBuffer();
+
+    const uploaded = await uploadAsset(
+      owner,
+      new File([new Uint8Array(jpeg)], "holiday.jpg", { type: "image/jpeg" }),
+    );
+    const metadata = await metadataFor(uploaded.assetId);
+
+    expect(metadata).toMatchObject({
+      format: "jpeg",
+      mimeType: "image/jpeg",
+      width: 4,
+      height: 3,
+      orientation: 6,
+      // No `Z`: EXIF gives a wall-clock time with no zone, and inventing UTC would
+      // misstate when the photo was taken.
+      capturedAt: "2024-03-04T05:06:07",
+    });
+  });
+
+  it("describes an asset whose name is not ASCII", async () => {
+    // The name is display text only and never reaches a path, so extraction reads
+    // the same bytes whatever the filename says.
+    const uploaded = await uploadAsset(owner, pngFile("照片 🏔.png"));
+    const metadata = await metadataFor(uploaded.assetId);
+
+    expect(metadata).toMatchObject({ format: "png", width: 1, height: 1 });
+  });
+
+  it("refuses HEIC without recording anything", async () => {
+    // The 4B allowlist rejects it before any decoding happens, so there is no row
+    // to leave half-filled and no claim that the format is supported.
+    const heic = Buffer.from("....ftheft...", "utf8");
+    await expect(
+      uploadAsset(owner, new File([new Uint8Array(heic)], "photo.heic", { type: "image/heic" })),
+    ).rejects.toThrow();
+
+    const rows = await getDb().select().from(assets);
+    expect(rows).toHaveLength(0);
+  });
+
+  it("leaves no metadata row for media refused on inspection", async () => {
+    // Bytes that open with a PNG signature but cannot be decoded are refused before
+    // storage, so extraction never runs and no row can be left half-described.
+    const lying = Buffer.concat([PNG.subarray(0, 8), Buffer.alloc(64, 0xff)]);
+    await expect(
+      uploadAsset(owner, new File([new Uint8Array(lying)], "lying.png", { type: "image/png" })),
+    ).rejects.toThrow();
+
+    expect(await getDb().select().from(assets)).toHaveLength(0);
   });
 });
 

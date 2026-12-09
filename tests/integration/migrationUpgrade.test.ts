@@ -43,8 +43,9 @@ describe("append-only migration history", () => {
     // parent/assignee links, due/reminder columns), 0008 projects +
     // project_members + the nullable task→project link), 0009 asset domain
     // (assets, sources, files, extracted/provider metadata, collections), 0010 the
-    // content hash that lets two uploads of one image share a stored blob.
-    expect(result.applied).toBe(11);
+    // content hash that lets two uploads of one image share a stored blob, 0011 the
+    // EXIF orientation and capture date on extracted metadata.
+    expect(result.applied).toBe(12);
 
     const sqlite = getSqlite();
     const tables = sqlite

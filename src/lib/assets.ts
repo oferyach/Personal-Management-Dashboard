@@ -4,11 +4,13 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 
 import { getDb } from "@/db/client";
-import { assetFiles, assetSources, assets } from "@/db/schema/assets";
+import { assetFiles, assetMetadataExtracted, assetSources, assets } from "@/db/schema/assets";
 import { recordAudit } from "@/lib/audit";
+import { METADATA_EXTRACTOR, extractImageMetadata } from "@/lib/assetMetadata";
 import { ASSET_FORMATS, type AssetFormat } from "@/lib/assetMedia";
 import {
   AssetStoreError,
+  openStoredAsset,
   removeStoredAsset,
   storeUpload,
   type StoredAsset,
@@ -85,6 +87,25 @@ export function displayNameFor(fileName: string, extension: string): string {
   return base && base.length > 0 ? base : `untitled.${extension}`;
 }
 
+/**
+ * Describes a just-stored image, or null if it cannot be described.
+ *
+ * Going through `openStoredAsset` rather than the raw path keeps the path-traversal
+ * check in one place: extraction is only ever pointed at a path the store has
+ * already vouched for as inside the asset root.
+ */
+async function describeStoredAsset(relativePath: string) {
+  try {
+    const opened = await openStoredAsset(relativePath);
+    return await extractImageMetadata(opened.absolutePath);
+  } catch {
+    // Missing blob, unreadable file, decoder that chokes. The upload is still
+    // valid; only the description is absent, and an absent description is a null
+    // column rather than a wrong one.
+    return null;
+  }
+}
+
 /** Maps a store failure onto the form/API vocabulary. */
 function storeErrorToAction(error: unknown): unknown {
   if (!(error instanceof AssetStoreError)) return error;
@@ -125,6 +146,12 @@ export async function uploadAsset(actor: UploadActor, file: File): Promise<Uploa
     const assetId = randomUUID();
     const fileId = randomUUID();
 
+    // Describing the image happens before the transaction: it reads a file, and a
+    // database write should not be held open across disk I/O. A failure here is
+    // not a failure to upload — `describeStoredAsset` returns null rather than
+    // throwing, so the asset is recorded without metadata instead of not at all.
+    const described = await describeStoredAsset(stored.relativePath);
+
     getDb().transaction((db) => {
       db.insert(assets)
         .values({
@@ -138,6 +165,24 @@ export async function uploadAsset(actor: UploadActor, file: File): Promise<Uploa
           updatedAt: now,
         })
         .run();
+
+      if (described) {
+        db.insert(assetMetadataExtracted)
+          .values({
+            id: randomUUID(),
+            assetId,
+            format: stored.media.format,
+            mimeType: stored.media.mime,
+            byteSize: stored.bytes,
+            width: described.width,
+            height: described.height,
+            orientation: described.orientation,
+            capturedAt: described.capturedAt,
+            extractor: METADATA_EXTRACTOR,
+            extractedAt: now,
+          })
+          .run();
+      }
 
       db.insert(assetFiles)
         .values({

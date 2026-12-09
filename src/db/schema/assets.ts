@@ -198,7 +198,20 @@ export const assetMetadataExtracted = sqliteTable(
     byteSize: integer("byte_size"),
     width: integer("width"),
     height: integer("height"),
+    /**
+     * EXIF orientation tag (1-8): how the stored pixels relate to up. Null when the
+     * format carries no such tag, which is every format but JPEG and WebP — PNG and
+     * GIF have no EXIF at all. Deliberately *not* baked into the stored bytes:
+     * rotating on ingest would modify the original, and the rule for the whole of
+     * phase 4 is that the original is never rewritten.
+     */
+    orientation: integer("orientation"),
     durationMs: integer("duration_ms"),
+    /**
+     * Capture time as the file states it, ISO-8601. Suffix is `Z` only when the
+     * file itself carried a UTC offset; otherwise this is the camera's local
+     * wall-clock time and the zone is genuinely unknown (see assetMetadata.ts).
+     */
     capturedAt: text("captured_at"),
     /** Tool identifier and version, e.g. "photoswipe/1.0.0". */
     extractor: text("extractor"),
@@ -212,6 +225,10 @@ export const assetMetadataExtracted = sqliteTable(
     check(
       "asset_metadata_extracted_duration_chk",
       sql`${table.durationMs} is null or ${table.durationMs} >= 0`,
+    ),
+    check(
+      "asset_metadata_extracted_orientation_chk",
+      sql`${table.orientation} is null or (${table.orientation} >= 1 and ${table.orientation} <= 8)`,
     ),
     // One extracted-metadata row per asset; the indexer replaces it in place.
     uniqueIndex("asset_metadata_extracted_asset_unique").on(table.assetId),

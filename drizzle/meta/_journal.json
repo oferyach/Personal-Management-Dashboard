@@ -78,6 +78,13 @@
       "when": 1796821228340,
       "tag": "0010_asset_content_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796825684818,
+      "tag": "0011_asset_metadata_orientation",
+      "breakpoints": true
     }
   ]
 }
