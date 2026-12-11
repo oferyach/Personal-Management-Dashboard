@@ -1,9 +1,11 @@
 import { Feedback, SectionCard, SelectField, SubmitButton, TextField } from "@/components/forms";
+import { DateTimeField } from "@/components/DateTimeField";
 import { getI18n } from "@/i18n/requestLocale";
 import type { Dictionary } from "@/i18n/dictionaries/types";
 import { AuthorizationError } from "@/lib/rbac";
 import { listDirectory, type DirectoryUser } from "@/lib/rbac";
 import { readPreferences } from "@/lib/preferences";
+import { formatInstant } from "@/lib/dateFormat";
 import { ProductivityError } from "@/lib/productivity";
 import { requirePageUser } from "@/lib/requestAuth";
 import {
@@ -45,19 +47,6 @@ import {
 const PAGE_SIZE = 10;
 
 /** Display an ISO instant in the reader's locale; the code stays machine-shaped. */
-function formatInstant(iso: string | null, locale: string, timeZone: string): string {
-  if (iso === null) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(locale, {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone,
-  });
-}
 
 /** Start and target read as dates, not instants; both are stored UTC. */
 function formatDay(iso: string | null, locale: string, timeZone: string): string {
@@ -73,24 +62,6 @@ function formatDay(iso: string | null, locale: string, timeZone: string): string
 }
 
 /** Convert a stored UTC instant into the reader's `datetime-local` wall time. */
-function localDateTimeValue(iso: string | null, timeZone: string): string {
-  if (iso === null) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value ?? "";
-  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
-}
-
 /** One label set, either the dictionary's or this file's. A missing key is a bug. */
 type ProjectCopy = Dictionary["projectsPage"];
 
@@ -305,7 +276,7 @@ function ConsoleView({ dict, view }: { dict: Dictionary; view: ProjectConsoleVie
         </>
       )}
 
-      {view.showCreate ? <CreateProjectForm dict={t} /> : null}
+      {view.showCreate ? <CreateProjectForm dict={t} timeZone={view.timeZone} /> : null}
 
       {view.detail && view.detailStats ? <ProjectDetail dict={t} view={view} /> : null}
     </>
@@ -569,9 +540,7 @@ function ProjectDetail({ dict, view }: { dict: ProjectCopy; view: ProjectConsole
           <ProjectMeta
             label={dict.nextDeadline}
             value={
-              stats.nextDeadline
-                ? formatInstant(stats.nextDeadline, view.locale, view.timeZone)
-                : dict.unsetDate
+              stats.nextDeadline ? formatInstant(stats.nextDeadline, view.timeZone) : dict.unsetDate
             }
           />
         </div>
@@ -638,28 +607,6 @@ function TextAreaField({
   );
 }
 
-function DateTimeField({
-  name,
-  label,
-  value = "",
-}: {
-  name: string;
-  label: string;
-  value?: string;
-}) {
-  return (
-    <label className="text-muted-foreground block text-sm">
-      {label}
-      <input
-        name={name}
-        type="datetime-local"
-        defaultValue={value}
-        className="border-border bg-background ltr-island mt-1 w-full rounded-lg border px-3 py-2"
-      />
-    </label>
-  );
-}
-
 function ProgressField({ label, value }: { label: string; value: number }) {
   return (
     <label className="text-muted-foreground block text-sm">
@@ -681,7 +628,17 @@ function ProgressField({ label, value }: { label: string; value: number }) {
  * Create is allowed whenever the role holds `projects.create`: the service stamps
  * the owner from the session, so no identity is chosen in the form.
  */
-function CreateProjectForm({ dict }: { dict: ProjectCopy }) {
+/** A caption over a control that brings its own markup, e.g. the date picker. */
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <span className="text-muted-foreground block text-sm">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function CreateProjectForm({ dict, timeZone }: { dict: ProjectCopy; timeZone: string }) {
   return (
     <SectionCard title={dict.createFormTitle} body={dict.createNote}>
       <form action={createProjectAction} className="grid gap-4 sm:grid-cols-2">
@@ -717,8 +674,12 @@ function CreateProjectForm({ dict }: { dict: ProjectCopy }) {
         />
         <ProgressField label={dict.createProgress} value={0} />
         <div className="hidden sm:block" />
-        <DateTimeField name="start" label={dict.createStart} />
-        <DateTimeField name="target" label={dict.createTarget} />
+        <Field label={dict.createStart}>
+          <DateTimeField name="start" value={null} timeZone={timeZone} />
+        </Field>
+        <Field label={dict.createTarget}>
+          <DateTimeField name="target" value={null} timeZone={timeZone} />
+        </Field>
         <p className="text-muted-foreground text-xs sm:col-span-2">{dict.progressAutoNote}</p>
         <div className="sm:col-span-2">
           <SubmitButton label={dict.createSubmit} />
@@ -783,16 +744,12 @@ function EditProjectForm({
         />
         <ProgressField label={dict.createProgress} value={row.manualProgress} />
         <p className="text-muted-foreground self-end pb-2 text-xs">{dict.progressAutoNote}</p>
-        <DateTimeField
-          name="start"
-          label={dict.createStart}
-          value={localDateTimeValue(row.startAt, timeZone)}
-        />
-        <DateTimeField
-          name="target"
-          label={dict.createTarget}
-          value={localDateTimeValue(row.targetAt, timeZone)}
-        />
+        <Field label={dict.createStart}>
+          <DateTimeField name="start" value={row.startAt} timeZone={timeZone} />
+        </Field>
+        <Field label={dict.createTarget}>
+          <DateTimeField name="target" value={row.targetAt} timeZone={timeZone} />
+        </Field>
         <div className="sm:col-span-2">
           <SubmitButton label={dict.editFormTitle} />
         </div>

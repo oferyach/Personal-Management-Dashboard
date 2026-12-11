@@ -189,6 +189,8 @@ export default async function ProfilePage({
                 options={intervalOptions}
               />
             </div>
+            {mayEdit ? <SubmitButton label={dict.common.save} /> : null}
+            {!mayEdit ? <p className="text-muted-foreground text-sm">{p.readOnlyHint}</p> : null}
           </form>
         </SectionCard>
 
@@ -236,7 +238,6 @@ export default async function ProfilePage({
             </div>
 
             {mayEdit ? <SubmitButton label={dict.common.save} /> : null}
-            {!mayEdit ? <p className="text-muted-foreground text-sm">{p.readOnlyHint}</p> : null}
             {!mayEdit ? <p className="text-muted-foreground text-sm">{p.readOnlyHint}</p> : null}
           </form>
         </SectionCard>

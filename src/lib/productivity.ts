@@ -207,7 +207,13 @@ export type ProductivityErrorReason =
   // condition does not hold (reopening a task that was never completed).
   | "invalid_parent"
   | "invalid_reminder"
+  // A start in the past cannot carry a reminder: planning skips any fire time that has
+  // already gone by, so the event would save, look scheduled, and never notify anyone.
+  | "start_in_past"
   | "invalid_state"
+  // `invalid_assignee` is an account that exists but is deactivated: assigning work
+  // to it would notify somebody who cannot sign in and act on it.
+  | "invalid_assignee"
   // Note text (2L): `invalid_content` is empty or non-text note content,
   // `content_too_long` a note over the 10 000 character cap.
   | "invalid_content"

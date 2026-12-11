@@ -44,6 +44,28 @@ export const NOTICES = [
   "duplicate_project",
   "member_is_owner",
   "project_has_tasks",
+  /* Upload rejections. These were all `invalid_input`, which told a reader who
+     had just picked a file that the values they submitted were wrong — with no way
+     to tell a format the store does not accept from one that arrived truncated or
+     over the ceiling. Each is a fact about the file the reader can act on. */
+  "asset_unsupported_format",
+  "asset_too_large",
+  "asset_empty",
+  "asset_corrupt",
+  "asset_missing",
+  /* SMTP settings (3D). `smtp_settings_saved` is a success the operator needs to
+     see because the page reloads; `smtp_test_sent` and `smtp_test_failed` carry the
+     outcome of the test button, whose detail is rendered from the stored result
+     rather than from the URL. */
+  "smtp_settings_saved",
+  "smtp_test_sent",
+  "smtp_test_failed",
+  /* A reminder offset the service refused. It gets its own code because the reader
+     cannot guess it: the offset is chosen from a list, so the list and the stored
+     value have disagreed, and "the values submitted are not valid" does not say
+     which value. */
+  "invalid_reminder",
+  "start_in_past",
   "failed",
 ] as const;
 
@@ -120,24 +142,49 @@ export function noticeForAuthError(error: unknown): { notice: NoticeCode; machin
 /**
  * Maps a productivity service failure onto a notice code. The services speak
  * `ProductivityErrorReason`; the forms speak `NoticeCode`, and any code outside
- * this list would be dropped by `isNoticeCode` on the way back in. Reasons with
- * no code of their own fall through to `invalid_input`: the page cannot do
- * anything more specific with them, the log keeps the reason.
+ * this list would be dropped by `isNoticeCode` on the way back in.
+ *
+ * Most reasons share one code. Each entry below is a reason the reader can act on
+ * differently from a merely malformed form — something to reload, rename or pick
+ * again — so the page has a distinct message to show. Everything else falls through
+ * to `invalid_input`: the page cannot be more specific, and the reason is kept for
+ * the log rather than dropped.
  */
-const PROJECT_REASONS: Partial<Record<ProductivityErrorReason, NoticeCode>> = {
+const PRODUCTIVITY_REASONS: Partial<Record<ProductivityErrorReason, NoticeCode>> = {
   not_found: "not_found",
   not_authorized: "forbidden",
   version_conflict: "version_conflict",
   duplicate_project: "duplicate_project",
   member_is_owner: "member_is_owner",
+  invalid_reminder: "invalid_reminder",
+  start_in_past: "start_in_past",
 };
 
-export function noticeForProjectError(error: unknown): { notice: NoticeCode; machineCode: string } {
-  const err = error as Partial<ProductivityError>;
-  const mapped = err.reason !== undefined ? PROJECT_REASONS[err.reason] : undefined;
+/**
+ * `ProductivityError` is what the service layer throws for a rejected input, and it
+ * is *not* an `ActionError`. Before this mapping existed, an action that only
+ * caught `ActionError` let one escape into a generic handler, so every service
+ * rejection — a stale edit, a name clash, a bad offset — reached the reader as the
+ * same "the action failed" with the reason discarded. Recognise it by `name`, the
+ * same way `isAuthenticatedUser` does, rather than by importing the class: the
+ * service modules pull in `server-only` and are not loadable from the client.
+ */
+export function isProductivityError(error: unknown): error is ProductivityError {
+  return (error as { name?: unknown })?.name === "ProductivityError";
+}
+
+export function noticeForProductivityError(error: unknown): {
+  notice: NoticeCode;
+  machineCode: string;
+} {
+  // Read defensively: this runs inside a `catch`, and a throw here would escape the
+  // handler it is meant to make safe. `error` is `unknown` and callers reach it from
+  // anywhere in the service layer, so it is not guaranteed to be an object.
+  const err = (error ?? {}) as Partial<ProductivityError>;
+  const mapped = err.reason !== undefined ? PRODUCTIVITY_REASONS[err.reason] : undefined;
   return {
     notice: mapped ?? "invalid_input",
-    machineCode: String(err.reason ?? "project_action_failed"),
+    machineCode: String(err.reason ?? "action_failed"),
   };
 }
 

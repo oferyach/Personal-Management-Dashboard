@@ -57,6 +57,10 @@ export const tasks = sqliteTable(
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     // Optional reminder offset in minutes before due_at (0–10080 = 1 week).
     reminderMinutes: integer("reminder_minutes"),
+    // "Never remind me about this one" — see the note on `events.reminder_disabled`.
+    // A third state distinct from both "no offset stored" (use the profile default)
+    // and any particular offset, because NULL already means the former.
+    reminderDisabled: integer("reminder_disabled", { mode: "boolean" }).notNull().default(false),
     // Progress 0–100. 100 alone does NOT complete; status must be "done".
     progress: integer("progress").notNull().default(0),
     // Set when status transitions to "done". Cleared on reopen.

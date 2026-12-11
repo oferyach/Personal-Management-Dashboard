@@ -3,25 +3,12 @@ import Link from "next/link";
 import type { Dictionary } from "@/i18n/dictionaries/types";
 import type { Locale } from "@/i18n/locales";
 import { LanguageDropdown } from "@/i18n/LanguageDropdown";
-import { signOutAction } from "@/app/(shell)/actions";
+import { setThemeAction, signOutAction } from "@/app/(shell)/actions";
 import type { RoleKey } from "@/db/schema/identity";
-import { isDestinationActive, NAV_DESTINATIONS, type NavKey } from "@/lib/roadmap";
+import type { Theme } from "@/lib/preferences";
+import { NAV_DESTINATIONS, type NavKey } from "@/lib/roadmap";
 import type { AuthenticatedUser } from "@/lib/sessions";
-
-// Icon mapping for navigation items
-const NAV_ICONS: Record<NavKey, string> = {
-  dashboard: "🏠",
-  calendar: "📅",
-  tasks: "✅",
-  projects: "📁",
-  assets: "📎",
-  onedrive: "☁️",
-  notifications: "🔔",
-  activity: "📊",
-  usersRoles: "👥",
-  settings: "⚙️",
-  profile: "👤",
-};
+import { SidebarNav, type SidebarNavItem } from "@/components/SidebarNav";
 
 /**
  * The Phase 1 app shell (work item 1.8).
@@ -36,6 +23,10 @@ export interface ShellProps {
   securityState: "ok" | "mfa_required" | "banned";
   pathname: string;
   allowed: Partial<Record<NavKey, boolean>>;
+  theme: Theme;
+  mayEditPreferences: boolean;
+  /** Unread notifications, for the sidebar badge. Zero renders no pill. */
+  unreadNotifications?: number;
   dict: Dictionary;
   locale: Locale;
   children: React.ReactNode;
@@ -46,22 +37,44 @@ function roleLabel(dict: Dictionary, role: RoleKey): string {
   return labels[role] ?? role;
 }
 
+function initialsOf(user: AuthenticatedUser): string {
+  const source = (user.name ?? user.email).trim();
+  const words = source.split(/\s+/u).filter(Boolean);
+  return words
+    .slice(0, 2)
+    .map((word) => word[0]?.toLocaleUpperCase() ?? "")
+    .join("");
+}
+
 export function Shell({
   user,
   securityState,
   pathname,
   allowed,
+  theme,
+  mayEditPreferences,
+  unreadNotifications = 0,
   dict,
   locale,
   children,
 }: ShellProps) {
   const s = dict.shell;
-  const items = NAV_DESTINATIONS.filter(
+  const items: SidebarNavItem[] = NAV_DESTINATIONS.filter(
     (dest) => dest.permission === null || allowed[dest.key] !== false,
-  );
+  ).map((dest) => ({
+    key: dest.key,
+    path: dest.path,
+    match: dest.match,
+    label: dict.nav[dest.key],
+    badge: dest.key === "notifications" ? unreadNotifications : undefined,
+    badgeLabel:
+      dest.key === "notifications" && unreadNotifications > 0
+        ? `${unreadNotifications} ${dict.notificationsPage.unreadCount}`
+        : undefined,
+  }));
 
   return (
-    <>
+    <div className="pmd-theme-root" data-theme={theme}>
       <a
         href="#main"
         className="skip-link bg-card border-border rounded-(--radius-card) border px-3 py-2 text-sm"
@@ -69,86 +82,138 @@ export function Shell({
         {s.skipToContent}
       </a>
 
-      {/* Hamburger toggle — visible on all screen sizes */}
-      <label className="pmd-nav-toggle border-border bg-card cursor-pointer rounded-(--radius-card) border px-3 py-2 text-sm">
-        <input
-          type="checkbox"
-          id="pmd-nav-toggle"
-          className="pmd-toggle-input"
-          aria-label={s.openMenu}
-        />
-        <span className="pmd-hamburger" aria-hidden="true">
-          <span></span>
-          <span></span>
-          <span></span>
-        </span>
-      </label>
+      <input
+        type="checkbox"
+        id="pmd-nav-toggle"
+        className="pmd-toggle-input"
+        aria-label={s.openMenu}
+      />
 
       <div className="pmd-shell">
-        <aside
-          id="pmd-sidebar"
-          className="pmd-nav border-border bg-card flex flex-col gap-4 border-e p-4"
-        >
-          <nav aria-label={dict.nav.heading}>
-            <ul className="flex flex-col gap-1">
-              {items.map((dest) => {
-                const active = isDestinationActive(dest, pathname);
-                const icon = NAV_ICONS[dest.key] ?? "📌";
-                return (
-                  <li key={dest.key}>
-                    <Link
-                      href={dest.path}
-                      aria-current={active ? "page" : undefined}
-                      className={`pmd-nav-item flex items-center gap-3 rounded-(--radius-card) px-3 py-2 text-sm ${
-                        active
-                          ? "pmd-nav-active text-accent font-semibold"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                      title={dict.nav[dest.key] as string}
-                    >
-                      <span className="text-lg">{icon}</span>
-                      <span className="pmd-nav-label whitespace-nowrap">{dict.nav[dest.key]}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
-
-          <div className="pmd-sidebar-footer border-border mt-auto border-t pt-3 text-sm">
-            <p className="text-muted-foreground text-xs">{s.signedInAs}</p>
-            <p className="text-foreground pmd-account-name font-medium">
-              {user.name ?? user.email}
-            </p>
-            <p className="text-muted-foreground">
-              {s.role}: <span data-value={user.role}>{roleLabel(dict, user.role)}</span>
-            </p>
-            <p className="mt-1">
-              {user.twoFactorEnabled ? (
-                <span className="text-success">{s.mfaOn}</span>
-              ) : (
-                <span className="text-warning">{s.mfaOff}</span>
-              )}
-            </p>
-            <form action={signOutAction} className="mt-3">
-              <button
-                type="submit"
-                className="border-border hover:bg-muted rounded-(--radius-card) border px-3 py-2 text-sm"
-              >
-                {dict.auth.signOut}
-              </button>
-            </form>
+        <aside id="pmd-sidebar" className="pmd-nav border-border bg-card border-e">
+          <div className="pmd-nav-header border-border flex items-center justify-between border-b px-4 py-4">
+            <Link href="/" className="flex min-w-0 items-center gap-3 font-semibold">
+              <span className="bg-accent text-accent-foreground grid size-9 shrink-0 place-items-center rounded-xl text-sm">
+                PM
+              </span>
+              <span className="truncate">{dict.app.name}</span>
+            </Link>
+            <label
+              htmlFor="pmd-nav-toggle"
+              className="pmd-nav-close hover:bg-muted cursor-pointer rounded-lg p-2"
+              aria-label={s.closeMenu}
+              title={s.closeMenu}
+            >
+              <span aria-hidden="true" className="text-xl leading-none">
+                ×
+              </span>
+            </label>
           </div>
+
+          <SidebarNav items={items} ariaLabel={dict.nav.heading} />
         </aside>
 
+        <label htmlFor="pmd-nav-toggle" className="pmd-nav-backdrop" aria-label={s.closeMenu} />
+
         <div className="flex min-w-0 flex-col">
-          <header className="border-border bg-card flex items-center justify-between border-b px-5 py-3">
-            <p className="text-muted-foreground text-sm">{dict.app.name}</p>
-            <div className="flex items-center gap-3">
-              <p className="text-muted-foreground text-sm" dir="ltr">
-                {user.email}
-              </p>
-              <LanguageDropdown locale={locale} nextPath={pathname} />
+          <header className="pmd-topbar border-border bg-card/95 sticky top-0 z-40 flex items-center justify-between gap-3 border-b px-3 py-2.5 backdrop-blur sm:px-5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <label
+                htmlFor="pmd-nav-toggle"
+                className="pmd-menu-trigger hover:bg-muted cursor-pointer rounded-lg p-2"
+                aria-label={s.openMenu}
+                title={s.openMenu}
+              >
+                <span className="pmd-hamburger" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </label>
+              <Link href="/" className="truncate text-sm font-semibold sm:text-base">
+                {dict.app.name}
+              </Link>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {mayEditPreferences ? (
+                <div
+                  className="border-border bg-muted hidden items-center rounded-xl border p-0.5 sm:flex"
+                  aria-label={dict.settings.profile.theme}
+                >
+                  {(["system", "light", "dark"] as const).map((value) => (
+                    <form action={setThemeAction} key={value}>
+                      <input type="hidden" name="next" value={pathname} />
+                      <input type="hidden" name="theme" value={value} />
+                      <button
+                        type="submit"
+                        value={value}
+                        className={`grid size-8 place-items-center rounded-lg text-sm transition-colors ${
+                          theme === value
+                            ? "bg-card text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                        aria-pressed={theme === value}
+                        title={dict.settings.profile.themeValues[value]}
+                      >
+                        <span aria-hidden="true">
+                          {value === "system" ? "◐" : value === "light" ? "☀" : "☾"}
+                        </span>
+                        <span className="sr-only">{dict.settings.profile.themeValues[value]}</span>
+                      </button>
+                    </form>
+                  ))}
+                </div>
+              ) : null}
+
+              <LanguageDropdown locale={locale} />
+
+              <details className="pmd-account-menu group relative">
+                <summary className="hover:bg-muted flex cursor-pointer list-none items-center gap-2 rounded-xl p-1.5 pe-2 [&::-webkit-details-marker]:hidden">
+                  <span className="bg-accent/15 text-accent grid size-8 place-items-center rounded-lg text-xs font-bold">
+                    {initialsOf(user)}
+                  </span>
+                  <span className="hidden max-w-36 text-start md:block">
+                    <span className="block truncate text-sm font-medium">
+                      {user.name ?? user.email}
+                    </span>
+                    <span className="text-muted-foreground block truncate text-xs">
+                      {roleLabel(dict, user.role)}
+                    </span>
+                  </span>
+                  <span aria-hidden="true" className="text-muted-foreground text-xs">
+                    ⌄
+                  </span>
+                  <span className="sr-only">{s.account}</span>
+                </summary>
+                <div className="border-border bg-card absolute end-0 top-[calc(100%+0.5rem)] w-72 rounded-2xl border p-2 shadow-xl">
+                  <div className="border-border border-b px-3 py-2.5">
+                    <p className="font-medium">{user.name ?? user.email}</p>
+                    <p className="text-muted-foreground truncate text-sm" dir="ltr">
+                      {user.email}
+                    </p>
+                    <p className="text-muted-foreground mt-1 text-xs">
+                      {s.role}: <span data-value={user.role}>{roleLabel(dict, user.role)}</span>
+                    </p>
+                  </div>
+                  <div className="grid gap-1 py-2 text-sm">
+                    <Link className="hover:bg-muted rounded-lg px-3 py-2" href="/settings/profile">
+                      {dict.nav.profile}
+                    </Link>
+                    <Link className="hover:bg-muted rounded-lg px-3 py-2" href="/settings">
+                      {dict.nav.settings}
+                    </Link>
+                  </div>
+                  <form action={signOutAction} className="border-border border-t pt-2">
+                    <button
+                      type="submit"
+                      className="hover:bg-muted text-danger w-full rounded-lg px-3 py-2 text-start text-sm font-medium"
+                    >
+                      {dict.auth.signOut}
+                    </button>
+                  </form>
+                </div>
+              </details>
             </div>
           </header>
 
@@ -194,6 +259,6 @@ export function Shell({
           </main>
         </div>
       </div>
-    </>
+    </div>
   );
 }

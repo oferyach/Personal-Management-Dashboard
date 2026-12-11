@@ -8,7 +8,9 @@ import {
   user_preferences,
 } from "./identity";
 import { activity_log, tag_links, tags } from "./productivity";
-import { project_members, projects } from "./projects";
+import { asset_project_links, project_members, projects } from "./projects";
+import { job_runs, jobs, reminder_schedules, schedules, worker_locks } from "./jobs";
+import { email_delivery_attempts, notifications } from "./notifications";
 import { event_participants, events } from "./events";
 import {
   assetFiles,
@@ -52,6 +54,14 @@ export const schema = {
   task_notes,
   projects,
   project_members,
+  asset_project_links,
+  jobs,
+  job_runs,
+  schedules,
+  worker_locks,
+  reminder_schedules,
+  notifications,
+  email_delivery_attempts,
   assets,
   assetSources,
   assetFiles,
@@ -69,6 +79,8 @@ export * from "./systemMeta";
 export * from "./tasks";
 export * from "./projects";
 export * from "./assets";
+export * from "./jobs";
+export * from "./notifications";
 
 export type Schema = typeof schema;
 export type SystemMetaRow = typeof systemMeta.$inferSelect;
@@ -80,6 +92,7 @@ export type ActivityLogRow = typeof activity_log.$inferSelect;
 export type TaskRow = typeof tasks.$inferSelect;
 export type TaskNoteRow = typeof task_notes.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
+export type AssetProjectLinkRow = typeof asset_project_links.$inferSelect;
 export type ProjectMemberRow = typeof project_members.$inferSelect;
 export type AssetRow = typeof assets.$inferSelect;
 export type AssetSourceRow = typeof assetSources.$inferSelect;

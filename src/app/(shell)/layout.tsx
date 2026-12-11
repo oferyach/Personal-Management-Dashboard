@@ -2,9 +2,11 @@ import { headers } from "next/headers";
 
 import { Shell } from "@/components/Shell";
 import { getI18n } from "@/i18n/requestLocale";
+import { readPreferences } from "@/lib/preferences";
 import { can } from "@/lib/rbac";
 import { NAV_DESTINATIONS, type NavKey } from "@/lib/roadmap";
 import { requirePageUser } from "@/lib/requestAuth";
+import { unreadCount } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,9 @@ export default async function ShellLayout({ children }: Readonly<{ children: Rea
   const { dict, locale } = await getI18n();
   const requestHeaders = await headers();
   const pathname = requestHeaders.get("x-pathname") ?? "/";
+  const theme = readPreferences(user.id).theme;
+  const mayEditPreferences = await can(user.actor, "settings.edit_own");
+  const unread = state === "ok" ? unreadCount(user.id) : 0;
 
   const allowed: Partial<Record<NavKey, boolean>> = {};
   for (const dest of NAV_DESTINATIONS) {
@@ -35,6 +40,9 @@ export default async function ShellLayout({ children }: Readonly<{ children: Rea
       securityState={state}
       pathname={pathname}
       allowed={allowed}
+      theme={theme}
+      mayEditPreferences={mayEditPreferences}
+      unreadNotifications={unread}
       dict={dict}
       locale={locale}
     >

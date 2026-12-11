@@ -59,6 +59,7 @@ import { authorize, can, type Actor } from "./rbac";
 import { readPreferences } from "./preferences";
 import { recordActivity } from "./activity";
 import { attachTag, detachTag, tagView, type TagLinkSummary } from "./tags";
+import { cancelReminders, MAX_OFFSET_MINUTES, planForUser } from "./reminders";
 
 /**
  * Recurrence edit/delete activity detail. Built inside the transaction callback
@@ -159,6 +160,42 @@ const locationOf = (value: unknown): string | null =>
     invalid: "invalid_location",
     tooLong: "location_too_long",
   });
+
+/**
+ * The per-item reminder offset, in minutes before the event starts.
+ *
+ * `null` means "no override": the owner's default offset list decides. That is why
+ * an empty field is not an error — most events should follow the account default,
+ * and storing a number for every one of them would freeze the preference at the
+ * moment of creation.
+ *
+ * The bound matches `tasks.reminder_minutes` and the CHECK constraint on this
+ * column, so the service rejects what the database would reject rather than letting
+ * it surface as a constraint violation at insert time.
+ */
+/**
+ * Reads the mute flag. Absent means "leave whatever is stored alone" on an update and
+ * "not muted" on a create, which is why the two callers differ; here the only job is to
+ * turn a form value into a boolean, treating a missing or blank field as false.
+ */
+function reminderDisabledOf(value: unknown): boolean {
+  return value === true || value === "true" || value === "on" || value === 1 || value === "1";
+}
+
+function reminderMinutesOf(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const minutes = Number(value);
+  if (!Number.isFinite(minutes) || !Number.isInteger(minutes)) {
+    throw new ProductivityError("invalid_reminder", "Reminder must be a whole number of minutes.");
+  }
+  if (minutes < 0 || minutes > MAX_OFFSET_MINUTES) {
+    throw new ProductivityError(
+      "invalid_reminder",
+      `Reminder must be between 0 and ${MAX_OFFSET_MINUTES} minutes.`,
+    );
+  }
+  return minutes;
+}
 
 /**
  * A required IANA zone id (`Asia/Jerusalem`, `Europe/London`). Validated through
@@ -339,6 +376,10 @@ export interface EventRecord {
   category: string | null;
   color: string | null;
   location: string | null;
+  /** Per-item reminder offset, or null to follow the owner's default. */
+  reminderMinutes: number | null;
+  /** True when this event is explicitly muted: no reminder at any offset. */
+  reminderDisabled: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -357,6 +398,8 @@ function recordOf(row: EventRow): EventRecord {
     category: row.category,
     color: row.color,
     location: row.location,
+    reminderMinutes: row.reminderMinutes,
+    reminderDisabled: row.reminderDisabled,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -376,6 +419,10 @@ export interface EventInput {
   category?: unknown;
   color?: unknown;
   location?: unknown;
+  /** Minutes before the event starts; null or blank follows the owner's default. */
+  reminderMinutes?: unknown;
+  /** "Never remind me about this one"; true wins over any offset. */
+  reminderDisabled?: unknown;
 }
 
 /**
@@ -451,11 +498,17 @@ async function insertEvent(
     category: categoryOf(input.category),
     color: requireColor(input.color),
     location: locationOf(input.location),
+    reminderMinutes: reminderMinutesOf(input.reminderMinutes),
+    reminderDisabled: reminderDisabledOf(input.reminderDisabled),
     createdAt: now,
     updatedAt: now,
   };
 
   await getDb().insert(events).values(record);
+  // Planned here rather than left to the worker's next scan: an event created with a
+  // reminder ten minutes away should have that reminder queued now, and planning is
+  // idempotent, so the scan re-running later changes nothing.
+  planForUser(record.ownerUserId);
   await recordActivity({
     actor,
     ownerUserId: record.ownerUserId,
@@ -489,6 +542,10 @@ export interface EventUpdate {
   category?: unknown;
   color?: unknown;
   location?: unknown;
+  /** Minutes before the event starts; null or blank follows the owner's default. */
+  reminderMinutes?: unknown;
+  /** "Never remind me about this one"; true wins over any offset. */
+  reminderDisabled?: unknown;
 }
 
 /**
@@ -562,6 +619,14 @@ export async function updateEvent(actor: Actor, input: EventUpdate): Promise<Eve
       category: input.category === undefined ? row.category : categoryOf(input.category),
       color: input.color === undefined ? row.color : requireColor(input.color),
       location: input.location === undefined ? row.location : locationOf(input.location),
+      reminderMinutes:
+        input.reminderMinutes === undefined
+          ? row.reminderMinutes
+          : reminderMinutesOf(input.reminderMinutes),
+      reminderDisabled:
+        input.reminderDisabled === undefined
+          ? row.reminderDisabled
+          : reminderDisabledOf(input.reminderDisabled),
       updatedAt: stamp,
     })
     .where(and(eq(events.id, row.id), eq(events.updatedAt, expected)))
@@ -589,6 +654,8 @@ export async function updateEvent(actor: Actor, input: EventUpdate): Promise<Eve
     ["category", input.category],
     ["color", input.color],
     ["location", input.location],
+    ["reminderMinutes", input.reminderMinutes],
+    ["reminderDisabled", input.reminderDisabled],
   ]
     .filter(([, value]) => value !== undefined)
     .map(([name]) => name);
@@ -600,6 +667,10 @@ export async function updateEvent(actor: Actor, input: EventUpdate): Promise<Eve
     action: "updated",
     detail: { fields: changedFields },
   });
+  // Re-planned on every edit: the offset, the start time and the all-day flag all
+  // move the instant a reminder should fire, and a cancelled pending row is how a
+  // stale reminder stops being sent.
+  planForUser(updated.ownerUserId);
   return recordOf(updated);
 }
 
@@ -693,6 +764,10 @@ export async function deleteEvent(actor: Actor, input: EventDelete): Promise<Eve
     action: "deleted",
     detail: { title: deleted.title },
   });
+  // `reminder_schedules.subject_id` is polymorphic and carries no foreign key, so
+  // deleting the event leaves its pending reminders behind. Cancelling here is what
+  // stops a reminder firing for something that no longer exists.
+  cancelReminders("event", deleted.id);
   return recordOf(deleted);
 }
 

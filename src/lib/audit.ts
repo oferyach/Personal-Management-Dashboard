@@ -45,6 +45,14 @@ export const AUDIT_ACTIONS = [
   "impersonation_started",
   "impersonation_stopped",
   "rate_limited",
+  "asset_uploaded",
+  "asset_updated",
+  "asset_deleted",
+  // Integration administration (3D). The mail server's address and sender are
+  // recorded; the app password never is, because `redact` runs on the way in and a
+  // secret in an audit row is a secret in every backup of that table.
+  "integration_settings_updated",
+  "integration_test_mail",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

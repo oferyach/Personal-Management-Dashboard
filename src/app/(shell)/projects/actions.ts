@@ -17,7 +17,7 @@ import {
 } from "@/lib/projects";
 import { actionContext, type ActionContext } from "@/lib/requestAuth";
 import { getLogger } from "@/lib/log";
-import { localInputToIso } from "@/lib/localInput";
+import { readDateTimeField } from "@/lib/localInput";
 import { readPreferences } from "@/lib/preferences";
 import type { ProjectInput, ProjectUpdate } from "@/lib/projects";
 
@@ -120,14 +120,22 @@ function requireUserId(raw: unknown): string {
 }
 
 /**
- * `<input type="datetime-local">` carries no offset, so the account's stored
- * timezone is applied here; the service layer only accepts an ISO instant. An
- * empty reading means "this date is not set", which the service maps to null.
+ * The 24-hour date picker's value, as an ISO instant.
+ *
+ * The picker submits wall clock with no offset, so the account's stored timezone is
+ * applied here; the service layer only accepts an instant. `readDateTimeField` returns
+ * `undefined` when the field was not in the form at all, which callers test for, and `""`
+ * for a field that was submitted but left blank — "not set", which the service maps to
+ * null.
  */
-function instantOf(ctx: ActionContext, raw: unknown): string | null {
-  if (typeof raw !== "string" || raw.trim() === "") return null;
-  const iso = localInputToIso(raw, readPreferences(ctx.user.id).timezone);
-  return iso === null ? "" : iso;
+function instantOf(
+  ctx: ActionContext,
+  formData: FormData,
+  name: string,
+): string | null | undefined {
+  const iso = readDateTimeField(formData, name, readPreferences(ctx.user.id).timezone);
+  if (iso === undefined) return undefined;
+  return iso === "" ? null : iso;
 }
 
 /**
@@ -147,8 +155,10 @@ export async function createProjectAction(formData: FormData): Promise<never> {
       progressMode: formData.get("mode") || undefined,
       manualProgress: formData.get("progress") || undefined,
     };
-    if (formData.has("start")) input.startAt = instantOf(ctx, formData.get("start"));
-    if (formData.has("target")) input.targetAt = instantOf(ctx, formData.get("target"));
+    const start = instantOf(ctx, formData, "start");
+    if (start !== undefined) input.startAt = start;
+    const target = instantOf(ctx, formData, "target");
+    if (target !== undefined) input.targetAt = target;
 
     const created = await createProject(ctx.user.actor, input);
     return { done: "projectCreated", project: created.id };
@@ -179,8 +189,10 @@ export async function updateProjectAction(formData: FormData): Promise<never> {
     if (formData.has("status")) patch.status = formData.get("status");
     if (formData.has("mode")) patch.progressMode = formData.get("mode");
     if (formData.has("progress")) patch.manualProgress = formData.get("progress");
-    if (formData.has("start")) patch.startAt = instantOf(ctx, formData.get("start"));
-    if (formData.has("target")) patch.targetAt = instantOf(ctx, formData.get("target"));
+    const start = instantOf(ctx, formData, "start");
+    if (start !== undefined) patch.startAt = start;
+    const target = instantOf(ctx, formData, "target");
+    if (target !== undefined) patch.targetAt = target;
 
     await updateProject(ctx.user.actor, patch);
     return { done: "projectUpdated", project: String(patch.projectId) };

@@ -131,7 +131,13 @@ describe("generated event SQL", () => {
       resolve(import.meta.dirname, "../../src/lib/productivity.ts"),
       "utf8",
     );
-    const union = /export type ProductivityErrorReason =([\s\S]*?);/.exec(source)?.[1] ?? "";
+    // Comments are stripped first. The union is documented with prose that contains
+    // semicolons ("catch unknown values; `invalid_progress` catches…"), and a
+    // non-greedy match to the first `;` stops inside that comment — which silently
+    // truncates the declared set and makes this assertion pass for the wrong reason.
+    const withoutComments = source.replace(/\/\/[^\n]*/g, "");
+    const union =
+      /export type ProductivityErrorReason =([\s\S]*?);/.exec(withoutComments)?.[1] ?? "";
     const declared = new Set([...union.matchAll(/"([a-z_]+)"/g)].map((match) => match[1]));
     expect(declared.size).toBeGreaterThan(20);
     const thrown = [...service.matchAll(/new ProductivityError\(\s*"([a-z_]+)"/g)].map(

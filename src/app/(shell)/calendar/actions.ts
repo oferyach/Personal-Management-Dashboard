@@ -2,8 +2,15 @@
 
 import { redirect } from "next/navigation";
 
-import { ActionError, type NoticeCode } from "@/lib/actionError";
+import {
+  ActionError,
+  isProductivityError,
+  noticeForProductivityError,
+  type NoticeCode,
+} from "@/lib/actionError";
 import { mustAllow } from "@/lib/actionGuard";
+import { parseReminderSelection } from "@/lib/reminderOptions";
+import { readDateTimeField } from "@/lib/localInput";
 import {
   createEvent,
   deleteEvent,
@@ -26,45 +33,29 @@ import { readPreferences } from "@/lib/preferences";
 const CALENDAR_PATH = "/calendar";
 
 /**
- * Convert a `datetime-local` value (e.g. `2026-11-29T16:46`) to an ISO-8601
- * instant in the user's timezone.  The HTML input sends local time without a
- * timezone offset, so we must attach one before the service layer's
- * `INSTANT_SHAPE` regex will accept it.
+ * The per-item reminder choice from a form, as the two columns the service stores.
+ *
+ * `undefined` when the field was not submitted at all, so a patch that never mentions
+ * reminders cannot clear them. One control covers three states, so the mapping from
+ * that control to the pair of columns lives in `parseReminderSelection` rather than
+ * being rebuilt per action.
  */
-function localToIso(local: string, timezone: string): string {
-  const [datePart, timePart] = local.split("T");
-  // Create a Date that represents the local time in the target timezone.
-  // We do this by constructing a UTC Date and then adjusting for the offset.
-  const utcDate = new Date(`${datePart}T${timePart}Z`);
-  // Get the offset using Intl.DateTimeFormat.
-  const offsetFormatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    timeZoneName: "longOffset",
-  });
-  const parts = offsetFormatter.formatToParts(utcDate);
-  const offsetPart = parts.find((p) => p.type === "timeZoneName");
-  let offset = offsetPart?.value ?? "+00:00";
-  // Normalize: "UTC" → "+00:00", "GMT+0" → "+00:00", "GMT+02:00" → "+02:00", etc.
-  if (offset === "UTC" || offset === "GMT" || offset === "GMT+0" || offset === "GMT-0") {
-    offset = "+00:00";
-  } else if (offset.startsWith("GMT")) {
-    // Remove "GMT" prefix, keep the sign and offset
-    offset = offset.replace("GMT", "");
-    // Ensure the offset has the correct format (e.g., "+2:00" → "+02:00")
-    const match = offset.match(/^([+-])(\d{1,2}):?(\d{2})$/);
-    if (match) {
-      const sign = match[1] ?? "+";
-      const hours = match[2] ?? "00";
-      const minutes = match[3] ?? "00";
-      offset = `${sign}${hours.padStart(2, "0")}:${minutes}`;
+function reminderChoiceOf(formData: FormData):
+  | {
+      reminderMinutes: number | null;
+      reminderDisabled: boolean;
     }
-  }
-  return `${datePart}T${timePart}${offset}`;
+  | undefined {
+  return parseReminderSelection(formData.get("reminderMinutes")) ?? undefined;
 }
 
 /**
+/**
  * Runs one action, then redirects with the outcome. `ActionError` carries a user-safe
- * notice code; anything unexpected is reported as the generic failure.
+ * notice code; a `ProductivityError` from the service layer carries a reason that
+ * maps to one. Anything else is a bug rather than a rejected input, so it is logged
+ * with its stack before being reported as the generic failure: a notice on screen
+ * cannot be debugged from afterwards.
  */
 async function run(
   work: (ctx: ActionContext) => Promise<{ done: string } | { notice: NoticeCode }>,
@@ -76,6 +67,12 @@ async function run(
   } catch (error) {
     if (error instanceof ActionError) {
       outcome = { notice: error.notice };
+    } else if (isProductivityError(error)) {
+      const mapped = noticeForProductivityError(error);
+      console.error("calendar action rejected", { reason: mapped.machineCode });
+      outcome = { notice: mapped.notice };
+    } else {
+      console.error("calendar action failed", error);
     }
   }
   const query = new URLSearchParams();
@@ -91,17 +88,15 @@ export async function createEventAction(formData: FormData): Promise<never> {
   return run(async (ctx) => {
     await mustAllow(ctx, "calendar.create");
 
-    const rawStart = formData.get("start");
-    const rawEnd = formData.get("end");
     const rawTimezone = formData.get("timezone");
     const timezone =
       typeof rawTimezone === "string" && rawTimezone !== ""
         ? rawTimezone
         : readPreferences(ctx.user.id).timezone;
 
-    // Convert datetime-local values (no timezone) to ISO-8601 with offset.
-    const start = typeof rawStart === "string" ? localToIso(rawStart, timezone) : rawStart;
-    const end = typeof rawEnd === "string" ? localToIso(rawEnd, timezone) : rawEnd;
+    // Convert the picker's wall clock (no timezone) to an ISO-8601 instant.
+    const start = readDateTimeField(formData, "start", timezone);
+    const end = readDateTimeField(formData, "end", timezone);
 
     const body = {
       title: formData.get("title"),
@@ -114,12 +109,23 @@ export async function createEventAction(formData: FormData): Promise<never> {
       category: formData.get("category") || undefined,
       color: formData.get("color") || undefined,
       location: formData.get("location") || undefined,
+      ...reminderChoiceOf(formData),
     };
 
     // Validate shape before calling the service
     const parsed = createEventBody.safeParse(body);
     if (!parsed.success) {
       throw new ActionError("invalid_input", "Event body is malformed.");
+    }
+
+    // A start that has already gone by can never notify anybody. `planRowsFor` skips a
+    // reminder whose fire time is in the past, so such an event saved, showed up on the
+    // calendar as scheduled, and silently emailed nobody — which looks exactly like a
+    // broken reminder rather than an impossible one. Refused here, while the reader can
+    // still change it, rather than in the service: the service is also how a past event
+    // gets recorded after the fact, and that stays allowed.
+    if (parsed.data.start !== undefined && parsed.data.start < new Date().toISOString()) {
+      throw new ActionError("start_in_past", "EVENT_START_IN_PAST");
     }
 
     await createEvent(ctx.user.actor, {
@@ -134,6 +140,7 @@ export async function createEventAction(formData: FormData): Promise<never> {
       category: parsed.data.category,
       color: parsed.data.color,
       location: parsed.data.location,
+      reminderMinutes: parsed.data.reminderMinutes,
     });
 
     return { done: "eventCreated" };
@@ -157,17 +164,15 @@ export async function updateEventAction(formData: FormData): Promise<never> {
       throw new ActionError("invalid_input", "Expected updated_at is required.");
     }
 
-    const rawStart = formData.get("start");
-    const rawEnd = formData.get("end");
     const rawTimezone = formData.get("timezone");
     const timezone =
       typeof rawTimezone === "string" && rawTimezone !== ""
         ? rawTimezone
         : readPreferences(ctx.user.id).timezone;
 
-    // Convert datetime-local values (no timezone) to ISO-8601 with offset.
-    const start = typeof rawStart === "string" ? localToIso(rawStart, timezone) : rawStart;
-    const end = typeof rawEnd === "string" ? localToIso(rawEnd, timezone) : rawEnd;
+    // Convert the picker's wall clock (no timezone) to an ISO-8601 instant.
+    const start = readDateTimeField(formData, "start", timezone);
+    const end = readDateTimeField(formData, "end", timezone);
 
     const body = {
       expectedUpdatedAt,
@@ -181,6 +186,7 @@ export async function updateEventAction(formData: FormData): Promise<never> {
       category: formData.get("category") || undefined,
       color: formData.get("color") || undefined,
       location: formData.get("location") || undefined,
+      ...reminderChoiceOf(formData),
     };
 
     // Validate shape before calling the service
@@ -203,6 +209,7 @@ export async function updateEventAction(formData: FormData): Promise<never> {
       category: parsed.data.category,
       color: parsed.data.color,
       location: parsed.data.location,
+      reminderMinutes: parsed.data.reminderMinutes,
     });
 
     return { done: "eventUpdated" };
@@ -264,10 +271,8 @@ export async function editRecurrenceAction(formData: FormData): Promise<never> {
         ? rawTimezone
         : readPreferences(ctx.user.id).timezone;
 
-    const rawStart = formData.get("start");
-    const rawEnd = formData.get("end");
-    const start = typeof rawStart === "string" ? localToIso(rawStart, timezone) : rawStart;
-    const end = typeof rawEnd === "string" ? localToIso(rawEnd, timezone) : rawEnd;
+    const start = readDateTimeField(formData, "start", timezone);
+    const end = readDateTimeField(formData, "end", timezone);
 
     await editRecurrence(ctx.user.actor, {
       eventId,

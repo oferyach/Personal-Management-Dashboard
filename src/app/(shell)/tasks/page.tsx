@@ -6,6 +6,7 @@ import {
   SubmitButton,
   TextField,
 } from "@/components/forms";
+import { DateTimeField } from "@/components/DateTimeField";
 import {
   completeTaskAction,
   createTaskAction,
@@ -22,8 +23,8 @@ import { listProjects } from "@/lib/projects";
 import type { ProjectRecord } from "@/lib/projects";
 import { AuthorizationError, type Actor } from "@/lib/rbac";
 import { requirePageUser } from "@/lib/requestAuth";
-import { getTask, listTasks } from "@/lib/tasks";
-import type { TaskListResult, TaskRecord } from "@/lib/tasks";
+import { getTask, listAssignees, listTasks } from "@/lib/tasks";
+import type { AssigneeChoice, TaskListResult, TaskRecord } from "@/lib/tasks";
 import {
   FILTER_DIR_KEYS,
   FILTER_DUE_KEYS,
@@ -35,41 +36,15 @@ import {
 } from "@/lib/taskConsoleQuery";
 import type { TaskConsoleChoice } from "@/lib/taskConsoleQuery";
 import { TASK_PRIORITIES, TASK_TRANSITIONS } from "@/lib/productivity";
+import {
+  NO_REMINDER_VALUE,
+  reminderOptions,
+  reminderStatusLabel,
+  selectedReminderValue,
+} from "@/lib/reminderOptions";
+import { formatInstant, toLocalInputValue } from "@/lib/dateFormat";
 
 export const dynamic = "force-dynamic";
-
-/** Display an ISO instant in the reader's locale and saved timezone. */
-function formatInstant(iso: string | null, locale: string, timeZone: string): string {
-  if (iso === null || iso === "") return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso.slice(0, 16);
-  return date.toLocaleString(locale, {
-    timeZone,
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-/** Convert a stored UTC instant to the wall time expected by `datetime-local`. */
-function localDateTimeValue(iso: string | null, timeZone: string): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((entry) => entry.type === type)?.value ?? "";
-  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
-}
 
 /** Load every project this actor may attach a task to, in stable name order. */
 async function projectChoicesFor(actor: Actor): Promise<ProjectRecord[]> {
@@ -110,7 +85,7 @@ export default async function TasksPage({
   }>;
 }) {
   const { user } = await requirePageUser();
-  const { dict, locale } = await getI18n();
+  const { dict } = await getI18n();
   const t = dict.tasks;
   const params = await searchParams;
   const timeZone = readPreferences(user.id).timezone;
@@ -140,14 +115,22 @@ export default async function TasksPage({
   // recording, so it is logged before it collapses into the same notice.
   let result: TaskListResult | null = null;
   let projects: ProjectRecord[] = [];
+  let assignees: AssigneeChoice[] = [];
+  // Both pickers are auxiliary: a refusal to read one must not take the task list
+  // down with it, so each degrades to an empty list and logs why.
   const projectsPromise = projectChoicesFor(user.actor).catch((error: unknown) => {
     getLogger("tasks").warn("project choices unavailable", { message: String(error) });
     return [];
   });
+  const assigneesPromise = listAssignees(user.actor).catch((error: unknown) => {
+    getLogger("tasks").warn("assignee choices unavailable", { message: String(error) });
+    return [];
+  });
   try {
-    [result, projects] = await Promise.all([
+    [result, projects, assignees] = await Promise.all([
       listTasks({ actor: user.actor, ...query }),
       projectsPromise,
+      assigneesPromise,
     ]);
   } catch (error) {
     if (error instanceof AuthorizationError)
@@ -158,6 +141,7 @@ export default async function TasksPage({
     else getLogger("tasks").error("task list read failed", { message: String(error) });
     result = null;
     projects = [];
+    assignees = [];
   }
 
   const rows = result ? result.tasks : [];
@@ -198,7 +182,13 @@ export default async function TasksPage({
 
       <Feedback dict={dict} notice={params.notice} done={done} />
 
-      <CreateTaskForm dict={dict} visible={params.create !== undefined} projects={projects} />
+      <CreateTaskForm
+        dict={dict}
+        visible={params.create !== undefined}
+        projects={projects}
+        assignees={assignees}
+        timeZone={timeZone}
+      />
 
       {result === null ? (
         <p
@@ -246,10 +236,11 @@ export default async function TasksPage({
               priorityOptions: priorityOptions(t),
               projectId: row.projectId ?? "",
               projectOptions: projectOptions(projects, t),
-              due: localDateTimeValue(row.dueAt, timeZone),
-              dueDisplay: row.dueAt ? formatInstant(row.dueAt, locale, timeZone) : t.dueUnset,
+              due: toLocalInputValue(row.dueAt, timeZone),
+              dueDisplay: row.dueAt ? formatInstant(row.dueAt, timeZone) : t.dueUnset,
               progress: progressInputValue(row),
-              updatedLabel: formatInstant(row.updatedAt, locale, timeZone),
+              updatedLabel: formatInstant(row.updatedAt, timeZone),
+              reminderLabel: reminderStatusLabel(row, dict.tasks),
               updatedISO: row.updatedAt,
               taskId: row.id,
             }))}
@@ -259,6 +250,7 @@ export default async function TasksPage({
               colPriority: t.colPriority,
               colProject: t.colProject,
               colDue: t.colDue,
+              colReminder: t.colReminder,
               rowCalendar: t.rowCalendar,
               colProgress: t.colProgress,
               colUpdated: t.colUpdated,
@@ -309,6 +301,7 @@ export default async function TasksPage({
             visible={params.edit !== undefined}
             row={target}
             projects={projects}
+            assignees={assignees}
             timeZone={timeZone}
           />
           <CompleteTaskForm dict={dict} visible={params.complete !== undefined} row={target} />
@@ -389,6 +382,26 @@ function projectOptions(
     { value: "", label: t.noProject },
     ...projects.map((project) => ({ value: project.id, label: project.name })),
   ];
+}
+
+/**
+ * Assignee choices for the picker. The empty option unassigns, which is why the
+ * edit form can preselect a real assignee and still offer a way back out.
+ */
+function assigneeOptions(
+  assignees: AssigneeChoice[],
+  t: Dictionary["tasks"],
+): Array<{ value: string; label: string }> {
+  return [
+    { value: "", label: t.noAssignee },
+    ...assignees.map((assignee) => ({ value: assignee.id, label: assignee.label })),
+  ];
+}
+
+/** Whether the edit form may offer an assignee picker for this row. */
+function assigneeSelectable(row: TaskRecord, assignees: AssigneeChoice[]): boolean {
+  if (row.assigneeId === null) return assignees.length > 0;
+  return assignees.some((assignee) => assignee.id === row.assigneeId);
 }
 
 function statusLabel(t: Dictionary["tasks"], status: string): string {
@@ -583,10 +596,15 @@ function CreateTaskForm({
   dict,
   visible,
   projects,
+  assignees,
+  timeZone,
 }: {
   dict: Dictionary;
   visible: boolean;
   projects: ProjectRecord[];
+  assignees: AssigneeChoice[];
+  /** The reader's zone: the picker shows and submits this zone's wall clock. */
+  timeZone: string;
 }) {
   if (!visible) return null;
   const t = dict.tasks;
@@ -613,16 +631,26 @@ function CreateTaskForm({
           value=""
           options={projectOptions(projects, t)}
         />
+        {assignees.length > 0 ? (
+          <SelectField
+            label={t.createAssignee}
+            name="assigneeId"
+            value=""
+            options={assigneeOptions(assignees, t)}
+            hint={t.assigneeHint}
+          />
+        ) : null}
+        <SelectField
+          label={t.createReminder}
+          name="reminderMinutes"
+          value={NO_REMINDER_VALUE}
+          options={reminderOptions(null, t)}
+          hint={t.reminderHint}
+        />
         <label htmlFor="due" className="text-muted-foreground block text-sm">
           {t.createDue}
         </label>
-        <input
-          id="due"
-          name="due"
-          type="datetime-local"
-          dir="ltr"
-          className="border-border bg-background ltr-island mt-1 w-full rounded-(--radius-card) border px-3 py-2 font-mono text-sm"
-        />
+        <DateTimeField id="due" name="due" value={null} timeZone={timeZone} />
         <TextField label={t.createProgress} name="progress" type="number" />
         <SubmitButton label={t.createSubmit} />
       </form>
@@ -642,12 +670,14 @@ function EditTaskForm({
   visible,
   row,
   projects,
+  assignees,
   timeZone,
 }: {
   dict: Dictionary;
   visible: boolean;
   row: TaskRecord;
   projects: ProjectRecord[];
+  assignees: AssigneeChoice[];
   timeZone: string;
 }) {
   if (!visible) return null;
@@ -685,17 +715,33 @@ function EditTaskForm({
           value={row.projectId ?? ""}
           options={projectOptions(projects, t)}
         />
+        {/*
+          The picker is only rendered when the row's current assignee is among the
+          choices. A `<select>` whose stored value has no matching option falls back
+          to its first option, which here means "Unassigned" — so rendering it with
+          a missing value would turn an unrelated refusal into a silent unassign.
+          Omitting the field omits it from the patch, which leaves the value alone.
+        */}
+        {assigneeSelectable(row, assignees) ? (
+          <SelectField
+            label={t.createAssignee}
+            name="assigneeId"
+            value={row.assigneeId ?? ""}
+            options={assigneeOptions(assignees, t)}
+            hint={t.assigneeHint}
+          />
+        ) : null}
+        <SelectField
+          label={t.createReminder}
+          name="reminderMinutes"
+          value={selectedReminderValue(row.reminderMinutes, row.reminderDisabled)}
+          options={reminderOptions(row.reminderMinutes, t)}
+          hint={t.reminderHint}
+        />
         <label htmlFor="due" className="text-muted-foreground block text-sm">
           {t.updateDue}
         </label>
-        <input
-          id="due"
-          name="due"
-          type="datetime-local"
-          dir="ltr"
-          defaultValue={localDateTimeValue(row.dueAt, timeZone)}
-          className="border-border bg-background ltr-island mt-1 w-full rounded-(--radius-card) border px-3 py-2 font-mono text-sm"
-        />
+        <DateTimeField id="due" name="due" value={row.dueAt} timeZone={timeZone} />
         <TextField
           label={t.createProgress}
           name="progress"

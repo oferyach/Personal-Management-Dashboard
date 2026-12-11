@@ -73,6 +73,26 @@ test("switching language flips dir and persists the choice in a cookie", async (
   await expect(page.locator("html")).toHaveAttribute("lang", "he-IL");
 });
 
+test("switching language keeps the page the user was on", async ({ page, isMobile }) => {
+  // Off-canvas drawer navigation is covered in phase0; this is about the header.
+  test.skip(isMobile, "reproduced at desktop width, where the shell layout is reused");
+
+  await signIn(page, OBSERVER_EMAIL, OBSERVER_PASSWORD);
+  await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+
+  // A soft navigation: the shell layout, and with it the header, is reused.
+  await page.locator('#pmd-sidebar .pmd-nav-item[href="/settings"]').click();
+  await expect(page).toHaveURL(/\/settings$/);
+
+  // The header holds the switch as a closed dropdown; on narrow screens it shows
+  // the flag alone, so only the open menu names the language.
+  await page.locator('header button[aria-haspopup="listbox"]').click();
+  await page.getByRole("option", { name: "English" }).click();
+
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+});
+
 test("the language switch works without JavaScript", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
