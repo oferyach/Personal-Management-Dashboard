@@ -18,6 +18,7 @@ export default async function SettingsPage() {
   const t = dict.settings;
 
   const mayEditProfile = await can(user.actor, "settings.edit_own");
+  const mayManageIntegrations = await can(user.actor, "settings.integrations.edit");
 
   return (
     <>
@@ -34,6 +35,12 @@ export default async function SettingsPage() {
             { href: "/settings", label: t.title },
             { href: "/settings/profile", label: t.tabs.profile },
             { href: "/settings/security", label: t.tabs.security },
+            // The tab is hidden rather than disabled: unlike the profile page, this
+            // one holds an operator credential, and there is nothing useful to show
+            // an account that may not read it.
+            ...(mayManageIntegrations
+              ? [{ href: "/settings/integrations", label: t.tabs.integrations }]
+              : []),
           ]}
         />
       </div>

@@ -51,6 +51,8 @@ import {
 } from "./productivity";
 import { AuthorizationError, authorize, can, type Actor } from "./rbac";
 import { recordActivity } from "./activity";
+import { createNotification } from "./notifications";
+import { cancelReminders, planTask } from "./reminders";
 
 /**
  * One bounded text field, shared by title and description.
@@ -189,10 +191,42 @@ export interface TaskRecord {
   updatedAt: string;
   dueAt: string | null;
   reminderMinutes: number | null;
+  /** True when this task is explicitly muted: no reminder at any offset. */
+  reminderDisabled: boolean;
   progress: number;
   completedAt: string | null;
   /** Project assignment, or null while the task is unassigned. */
   projectId: string | null;
+}
+
+/**
+ * Tell a user they have just been assigned a task.
+ *
+ * Best-effort: a notification is a convenience, so a failure here must not roll
+ * back or fail the assignment itself. The dedupe key is per (task, assignee), so
+ * re-opening an already-assigned task does not stack up duplicates.
+ */
+async function notifyTaskAssigned(task: TaskRecord): Promise<void> {
+  if (task.assigneeId === null) return;
+  try {
+    const [assignee] = await getDb()
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, task.assigneeId))
+      .limit(1);
+    if (assignee === undefined || assignee.id === task.ownerUserId) return;
+    createNotification({
+      userId: assignee.id,
+      kind: "task_assigned",
+      titleKey: "taskAssigned",
+      params: { title: task.title },
+      subjectType: "task",
+      subjectId: task.id,
+      dedupeKey: `task-assigned:${task.id}:${assignee.id}`,
+    });
+  } catch (error) {
+    console.error("[notifications] failed to notify assignee", error);
+  }
 }
 
 function recordOf(row: TaskRow): TaskRecord {
@@ -209,6 +243,7 @@ function recordOf(row: TaskRow): TaskRecord {
     updatedAt: row.updatedAt,
     dueAt: row.dueAt,
     reminderMinutes: row.reminderMinutes,
+    reminderDisabled: row.reminderDisabled,
     progress: row.progress,
     completedAt: row.completedAt,
     projectId: row.projectId,
@@ -227,6 +262,8 @@ export interface TaskInput {
   assigneeId?: unknown;
   dueAt?: unknown;
   reminderMinutes?: unknown;
+  /** "Never remind me about this one"; true wins over any offset. */
+  reminderDisabled?: unknown;
   progress?: unknown;
 }
 
@@ -239,6 +276,15 @@ export interface TaskInput {
  * the CHECK constraints in `src/db/schema/tasks.ts` stay a backstop rather than
  * the primary error path.
  */
+/**
+ * Reads the mute flag. Only a genuine affirmative mutes: a form field that is absent,
+ * blank or `"false"` leaves the item following its offset and profile defaults, so a
+ * partial patch cannot silence something by omission.
+ */
+function isMuted(value: unknown): boolean {
+  return value === true || value === "true" || value === "on" || value === 1 || value === "1";
+}
+
 export async function createTask(actor: Actor, input: TaskInput): Promise<TaskRecord> {
   await authorize(actor, "tasks.create");
 
@@ -350,12 +396,20 @@ export async function createTask(actor: Actor, input: TaskInput): Promise<TaskRe
     updatedAt: now,
     dueAt: resolvedDueAt,
     reminderMinutes: resolvedReminder,
+    reminderDisabled: isMuted(input.reminderDisabled),
     progress,
     completedAt: status === "done" ? now : null,
     projectId: null,
   };
 
   await getDb().insert(tasks).values(record);
+  // Planned immediately rather than left to the worker's next scan, so a task with a
+  // due time minutes away has its reminder queued now. Idempotent, so the scan
+  // re-running later changes nothing.
+  planTask(record.ownerUserId, record.id);
+  if (record.assigneeId !== null) {
+    await notifyTaskAssigned(record);
+  }
   await recordActivity({
     actor,
     ownerUserId: record.ownerUserId,
@@ -383,6 +437,8 @@ export interface TaskUpdate {
   assigneeId?: unknown;
   dueAt?: unknown;
   reminderMinutes?: unknown;
+  /** "Never remind me about this one"; absent leaves the stored value alone. */
+  reminderDisabled?: unknown;
   progress?: unknown;
 }
 
@@ -461,16 +517,28 @@ export async function updateTask(actor: Actor, input: TaskUpdate): Promise<TaskR
       : existing.priority;
 
   // Validate assignee if provided.
+  // Validate assignee if provided. Explicit null/empty unassigns, and undefined
+  // means the caller did not include this field in the patch — the same convention
+  // `dueAt` uses, so "leave it alone" and "clear it" stay distinguishable.
   let resolvedAssignee: string | null = existing.assigneeId;
-  if (input.assigneeId !== undefined && input.assigneeId !== null && input.assigneeId !== "") {
-    resolvedAssignee = requireResourceId(input.assigneeId);
-    const [assignee] = await getDb()
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.id, resolvedAssignee))
-      .limit(1);
-    if (assignee === undefined) {
-      throw new ProductivityError("not_found", "The assignee account does not exist.");
+  if (input.assigneeId !== undefined) {
+    if (input.assigneeId === null || input.assigneeId === "") {
+      resolvedAssignee = null;
+    } else {
+      resolvedAssignee = requireResourceId(input.assigneeId);
+      const [assignee] = await getDb()
+        .select({ id: users.id, banned: users.banned })
+        .from(users)
+        .where(eq(users.id, resolvedAssignee))
+        .limit(1);
+      if (assignee === undefined) {
+        throw new ProductivityError("not_found", "The assignee account does not exist.");
+      }
+      // Assigning to a blocked account would queue a notification nobody can read,
+      // and the account could not act on the work anyway.
+      if (assignee.banned) {
+        throw new ProductivityError("invalid_assignee", "The assignee account is deactivated.");
+      }
     }
   }
 
@@ -502,22 +570,36 @@ export async function updateTask(actor: Actor, input: TaskUpdate): Promise<TaskR
       input.dueAt === null || input.dueAt === "" ? null : requireInstant(input.dueAt, "Due date");
   }
 
-  // Validate reminderMinutes if provided.
+  // Validate reminderMinutes if provided. Explicit null/empty returns the item to
+  // the owner's default offsets, and undefined means the caller did not include this
+  // field in the patch — the same convention `dueAt` and `assigneeId` use.
   let resolvedReminder: number | null = existing.reminderMinutes;
-  if (
-    input.reminderMinutes !== undefined &&
-    input.reminderMinutes !== null &&
-    input.reminderMinutes !== ""
-  ) {
-    const minutes = Number(input.reminderMinutes);
-    if (isNaN(minutes) || minutes < 0 || minutes > 10080) {
-      throw new ProductivityError(
-        "invalid_reminder",
-        "Reminder must be between 0 and 10080 minutes.",
-      );
+  if (input.reminderMinutes !== undefined) {
+    if (input.reminderMinutes === null || input.reminderMinutes === "") {
+      resolvedReminder = null;
+    } else {
+      const minutes = Number(input.reminderMinutes);
+      if (
+        !Number.isFinite(minutes) ||
+        !Number.isInteger(minutes) ||
+        minutes < 0 ||
+        minutes > 10080
+      ) {
+        throw new ProductivityError(
+          "invalid_reminder",
+          "Reminder must be a whole number of minutes between 0 and 10080.",
+        );
+      }
+      resolvedReminder = minutes;
     }
-    resolvedReminder = minutes;
   }
+
+  // Same convention as `reminderMinutes` above: undefined leaves the stored value,
+  // while an explicit true/false — including the form's "no reminder" choice — sets it.
+  const resolvedMuted =
+    input.reminderDisabled === undefined
+      ? existing.reminderDisabled
+      : isMuted(input.reminderDisabled);
 
   const updatedRecord: TaskRecord = {
     ...existing,
@@ -531,11 +613,21 @@ export async function updateTask(actor: Actor, input: TaskUpdate): Promise<TaskR
     updatedAt: now,
     dueAt: resolvedDueAt,
     reminderMinutes: resolvedReminder,
+    reminderDisabled: resolvedMuted,
     progress: newProgress,
     completedAt: newStatus === "done" ? now : null,
   };
 
   await getDb().update(tasks).set(updatedRecord).where(eq(tasks.id, taskId));
+
+  // The due date, the offset and the status all move the instant a reminder should
+  // fire. `planTask` cancels a task that is now done, which is what stops a stale
+  // reminder being sent for finished work.
+  planTask(existing.ownerUserId, taskId);
+
+  if (resolvedAssignee !== null && resolvedAssignee !== existing.assigneeId) {
+    await notifyTaskAssigned(updatedRecord);
+  }
 
   await recordActivity({
     actor,
@@ -583,6 +675,10 @@ export async function deleteTask(actor: Actor, taskId: unknown): Promise<void> {
 
   await getDb().delete(tasks).where(eq(tasks.id, resolvedTaskId));
 
+  // `reminder_schedules.subject_id` is polymorphic and carries no foreign key, so
+  // the rows outlive the task unless they are cancelled here.
+  cancelReminders("task", resolvedTaskId);
+
   await recordActivity({
     actor,
     ownerUserId: existing.ownerUserId,
@@ -593,6 +689,36 @@ export async function deleteTask(actor: Actor, taskId: unknown): Promise<void> {
       title: existing.title,
     },
   });
+}
+
+/** One candidate in the assignee picker. */
+export interface AssigneeChoice {
+  id: string;
+  /** Display name, or the account's email when it has no name. */
+  label: string;
+}
+
+/**
+ * Accounts a task may be assigned to.
+ *
+ * Deliberately narrower than `listDirectory()`: the picker needs an id and a label
+ * and nothing else, so it does not read role, second-factor state, language or
+ * timezone — facts about other people that a task form has no use for. Banned
+ * accounts are excluded because assigning work to an account that cannot sign in
+ * would queue a notification nobody will ever read.
+ *
+ * The label falls back to the email for the same reason the activity feed falls
+ * back: an unnamed account still has to be distinguishable from its neighbours.
+ */
+export async function listAssignees(actor: Actor): Promise<AssigneeChoice[]> {
+  await authorize(actor, "tasks.share");
+  const rows = await getDb()
+    .select({ id: users.id, name: users.name, email: users.email })
+    .from(users)
+    .where(eq(users.banned, false))
+    .orderBy(asc(users.name))
+    .all();
+  return rows.map((row) => ({ id: row.id, label: row.name || row.email }));
 }
 
 /**
@@ -636,6 +762,9 @@ export async function completeTask(actor: Actor, taskId: unknown): Promise<TaskR
   };
 
   await getDb().update(tasks).set(updatedRecord).where(eq(tasks.id, resolvedTaskId));
+
+  // Completing cancels whatever was pending: a reminder for finished work is noise.
+  planTask(existing.ownerUserId, resolvedTaskId);
 
   await recordActivity({
     actor,
@@ -700,6 +829,9 @@ export async function reopenTask(
   };
 
   await getDb().update(tasks).set(updatedRecord).where(eq(tasks.id, resolvedTaskId));
+
+  // Reopening restores the reminder that completing cancelled.
+  planTask(existing.ownerUserId, resolvedTaskId);
 
   await recordActivity({
     actor,

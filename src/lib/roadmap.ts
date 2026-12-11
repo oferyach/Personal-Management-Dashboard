@@ -64,7 +64,11 @@ export const NAV_DESTINATIONS: readonly NavDestination[] = [
   { key: "profile", path: "/settings/profile", match: "exact", permission: null, planned: null },
 ];
 
-export function isDestinationActive(dest: NavDestination, pathname: string): boolean {
+/** Only the routing fields matter, so the sidebar island can pass its own shape. */
+export function isDestinationActive(
+  dest: Pick<NavDestination, "path" | "match">,
+  pathname: string,
+): boolean {
   if (dest.match === "exact") return pathname === dest.path;
   if (dest.path === "/") return pathname === "/";
   return pathname === dest.path || pathname.startsWith(`${dest.path}/`);

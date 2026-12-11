@@ -24,6 +24,14 @@ import { EVENT_STATUSES, ProductivityError } from "@/lib/productivity";
  */
 const bounded = z.string().min(1).max(200);
 const prose = z.string().max(4000);
+/**
+ * The per-item reminder offset: whole minutes before the event starts.
+ *
+ * Bounded here as well as in the service and the CHECK constraint, because a
+ * request body is the one input that arrives from outside the application and
+ * should be rejected with a 400 rather than a constraint violation.
+ */
+const reminderOffset = z.coerce.number().int().min(0).max(10080);
 
 /**
  * `POST /api/v1/events`. `ownerUserId` is accepted only so an administrator can
@@ -42,6 +50,7 @@ export const createEventBody = z
     category: prose.optional(),
     color: bounded.optional(),
     location: prose.optional(),
+    reminderMinutes: reminderOffset.optional(),
     ownerUserId: bounded.optional(),
   })
   .strict();
@@ -64,6 +73,7 @@ export const updateEventBody = z
     category: prose.optional(),
     color: bounded.optional(),
     location: prose.optional(),
+    reminderMinutes: reminderOffset.nullable().optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 1);

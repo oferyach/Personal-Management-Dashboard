@@ -1,7 +1,8 @@
 import { recordAudit } from "@/lib/audit";
 import { apiErrorResponse } from "@/lib/api";
 import { MAX_ASSET_BYTES } from "@/lib/assetMedia";
-import { uploadAsset } from "@/lib/assets";
+import { assetListParams, parseQuery, type AssetListParams } from "@/lib/assetsApi";
+import { listAssets, uploadAsset } from "@/lib/assets";
 import { API_ERRORS } from "@/lib/http";
 import { consumeRateLimit } from "@/lib/rateLimit";
 import { resolveApiUser } from "@/lib/requestAuth";
@@ -17,6 +18,44 @@ export const dynamic = "force-dynamic";
  */
 const UPLOAD_WINDOW_SEC = 60;
 const UPLOAD_MAX_PER_WINDOW = 20;
+
+/**
+ * `GET /api/v1/assets` — one page of the caller's own asset library.
+ *
+ * Filters, sorting and paging are all decided here and applied in the service,
+ * which adds the owner predicate. This route never widens the result: a filter is
+ * a way to narrow a library, never to reach into another user's.
+ *
+ * Rows carry only display and index fields. Extracted and provider metadata is a
+ * separate response shape on `/api/v1/assets/[id]`, because it is optional, can
+ * be large, and a listing of a hundred cards does not need a hundred metadata
+ * rows.
+ */
+export async function GET(request: Request): Promise<Response> {
+  const actor = await resolveApiUser("assets.view.own");
+  if (!actor.ok) return Response.json({ error: actor.code }, { status: actor.status });
+
+  try {
+    const params = parseQuery(request, assetListParams);
+    const page = await listAssets(actor.user, toAssetListQuery(params));
+    return Response.json({ data: page });
+  } catch (error) {
+    return apiErrorResponse(error);
+  }
+}
+
+/** Maps the wire shape onto the service's query type, dropping unset options. */
+function toAssetListQuery(params: AssetListParams) {
+  return {
+    kind: params.kind,
+    status: params.status,
+    q: params.q,
+    sortBy: params.sort,
+    sortOrder: params.order,
+    page: params.page,
+    pageSize: params.pageSize,
+  };
+}
 
 /**
  * `POST /api/v1/assets` — store one uploaded image.

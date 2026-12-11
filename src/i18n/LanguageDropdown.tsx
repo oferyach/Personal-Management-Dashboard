@@ -2,6 +2,7 @@
 
 import { setLocaleAction } from "./actions";
 import { otherLocale, type Locale } from "./locales";
+import { usePathname } from "next/navigation";
 import { useState, useTransition } from "react";
 
 const LOCALE_ICONS: Record<Locale, string> = {
@@ -17,17 +18,16 @@ const LOCALE_NAMES: Record<Locale, string> = {
 /**
  * Simple dropdown language toggle for the top header.
  * Shows current language icon + name, dropdown to switch.
+ *
+ * The return path is read from the router rather than passed in: the header lives
+ * in the shell layout, which the router preserves across navigations, so a path
+ * rendered by the server would send the user back to the page they started on.
  */
-export function LanguageDropdown({
-  locale,
-  nextPath = "/",
-}: {
-  locale: Locale;
-  nextPath?: string;
-}) {
+export function LanguageDropdown({ locale }: { locale: Locale }) {
   const [isPending, startTransition] = useTransition();
   const [isOpen, setIsOpen] = useState(false);
   const target = otherLocale(locale);
+  const nextPath = usePathname();
 
   const handleSelect = () => {
     setIsOpen(false);

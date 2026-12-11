@@ -54,6 +54,19 @@ export const events = sqliteTable(
     category: text("category"),
     color: text("color"),
     location: text("location"),
+    // Per-item reminder offset in minutes before the event starts, mirroring
+    // `tasks.reminder_minutes`. NULL means "use the owner's default offsets", so
+    // the column is an override rather than a second source of truth: an event that
+    // does not set one follows the account preference like every other event.
+    // The bound matches the task column so one range means the same on both.
+    reminderMinutes: integer("reminder_minutes"),
+    // "Never remind me about this one", which is a third state rather than a value of
+    // the column above. NULL there already means "use the owner's default offsets",
+    // and no offset can express "none": the check constraint bounds it at 0, and 0 is
+    // a real answer ("at the time"). Muting is therefore its own flag, so that turning
+    // the profile defaults on later cannot silently start notifying about an event the
+    // owner explicitly silenced.
+    reminderDisabled: integer("reminder_disabled", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull(),
     // Optimistic concurrency token: `src/lib/events.ts::updateEvent` compares the
     // caller's expected value against this column inside the write transaction,
@@ -95,6 +108,10 @@ export const events = sqliteTable(
       sql`"is_all_day" = 0 OR (substr("start_at", 12, 8) = '00:00:00' AND substr("end_at", 12, 8) = '00:00:00')`,
     ),
     check("events_status_chk", sql`"status" in ('tentative', 'confirmed', 'cancelled')`),
+    check(
+      "events_reminder_chk",
+      sql`"reminder_minutes" is null OR ("reminder_minutes" >= 0 AND "reminder_minutes" <= 10080)`,
+    ),
     check("events_all_day_chk", sql`"is_all_day" in (0, 1)`),
     check("events_title_chk", sql`length("title") between 1 and 300`),
     check("events_description_chk", sql`"description" is null or length("description") <= 5000`),

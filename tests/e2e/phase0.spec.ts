@@ -173,15 +173,36 @@ test("status page renders measured state on desktop and mobile viewports", async
 
   const sidebar = page.locator("#pmd-sidebar");
   if (isMobile) {
-    await expect(sidebar).toBeHidden();
-    await page.locator("#pmd-nav-toggle").check();
-    await expect(sidebar).toBeVisible();
+    await expect(sidebar).not.toBeInViewport();
+    await page.locator('label[for="pmd-nav-toggle"].pmd-menu-trigger').click();
+    await expect(sidebar).toBeInViewport();
+    await page.locator(".pmd-nav-close").click();
+    await expect(sidebar).not.toBeInViewport();
   } else {
-    await expect(sidebar).toBeVisible();
-    const accountName = sidebar.locator(".pmd-account-name");
-    await expect(accountName).toBeVisible();
-    await page.locator("#pmd-collapse-toggle").check();
-    await expect(accountName).toBeHidden();
+    await expect(sidebar).toBeInViewport();
+    await expect(sidebar).not.toContainText("אימות דו שלבי פעיל");
+
+    const accountMenu = page.locator(".pmd-account-menu");
+    await accountMenu.locator("summary").click();
+    await expect(accountMenu.locator('[data-value="user"]')).toBeVisible();
+    await expect(accountMenu.getByRole("button", { name: "התנתקות" })).toBeVisible();
+
+    const themeControl = page.locator('[aria-label="ערכת נושא"]');
+    await themeControl.locator('button[value="dark"]').click();
+    await expect(page.locator(".pmd-theme-root")).toHaveAttribute("data-theme", "dark");
+    await themeControl.locator('button[value="system"]').click();
+    await expect(page.locator(".pmd-theme-root")).toHaveAttribute("data-theme", "system");
+
+    await page.goto("/settings/profile");
+    const profileTheme = page.locator('select[name="theme"]');
+    const profileForm = page.locator("form").filter({ has: profileTheme });
+    await profileTheme.selectOption("dark");
+    await profileForm.getByRole("button", { name: "שמירה" }).click();
+    await expect(page).toHaveURL(/\/settings\/profile\?done=saved$/);
+    await expect(page.locator(".pmd-theme-root")).toHaveAttribute("data-theme", "dark");
+    await page.locator('[aria-label="ערכת נושא"] button[value="system"]').click();
+    await expect(page.locator(".pmd-theme-root")).toHaveAttribute("data-theme", "system");
+    await page.goto("/status");
   }
 
   // The landing page is Hebrew-first: labels come from the Hebrew dictionary,
@@ -208,4 +229,25 @@ test("status page renders measured state on desktop and mobile viewports", async
 test("the app is not indexable", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+});
+
+test("the sidebar marks the destination a client-side navigation opened", async ({ page }) => {
+  await signIn(page, OBSERVER_EMAIL, OBSERVER_PASSWORD);
+  await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+
+  const settingsLink = page.locator('#pmd-sidebar .pmd-nav-item[href="/settings"]');
+  const dashboardLink = page.locator('#pmd-sidebar .pmd-nav-item[href="/"]');
+  await expect(dashboardLink).toHaveAttribute("aria-current", "page");
+
+  // The link push is a soft navigation: the shell layout is reused, so the
+  // highlighted item can only be right if it follows the router, not the request.
+  await settingsLink.click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(settingsLink).toHaveAttribute("aria-current", "page");
+  await expect(dashboardLink).not.toHaveAttribute("aria-current", "page");
+
+  await dashboardLink.click();
+  await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+  await expect(dashboardLink).toHaveAttribute("aria-current", "page");
+  await expect(settingsLink).not.toHaveAttribute("aria-current", "page");
 });

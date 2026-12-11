@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { ActionError, type NoticeCode } from "@/lib/actionError";
@@ -156,6 +157,7 @@ export async function saveProfileAction(formData: FormData): Promise<never> {
       headers: ctx.headers,
     });
 
+    revalidatePath("/", "layout");
     return { done: "saved" };
   });
 }

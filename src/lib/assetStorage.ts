@@ -223,9 +223,23 @@ export async function openStoredAsset(relativePath: string): Promise<OpenedAsset
   return { absolutePath, bytes: info.size };
 }
 
-/** Creates a readable stream over a stored asset for a response body. */
-export function readStreamFor(absolutePath: string): ReadableStream<Uint8Array> {
-  return Readable.toWeb(createReadStream(absolutePath)) as ReadableStream<Uint8Array>;
+/**
+ * Creates a readable stream over a stored asset for a response body.
+ *
+ * `start`/`end` are inclusive byte offsets and produce a stream over that window
+ * only. They exist for `Range` responses, where a video player seeks by asking for
+ * a middle chunk rather than downloading from the beginning; passing no options
+ * streams the whole file, as before.
+ */
+export function readStreamFor(
+  absolutePath: string,
+  options: { start?: number; end?: number } = {},
+): ReadableStream<Uint8Array> {
+  const { start = 0, end } = options;
+  const range: { start?: number; end?: number } = {};
+  if (start > 0) range.start = start;
+  if (end !== undefined) range.end = end;
+  return Readable.toWeb(createReadStream(absolutePath, range)) as ReadableStream<Uint8Array>;
 }
 
 /**

@@ -165,8 +165,10 @@ describe("uploadAsset", () => {
     const empty = new File([new Uint8Array()], "empty.png", { type: "image/png" });
     const refusal = await refusalOf(uploadAsset(owner, empty));
     expect(refusal.machineCode).toBe("asset_empty");
-    // The notice stays in the shared vocabulary rather than naming the subsystem.
-    expect(refusal.notice).toBe("invalid_input");
+    // The notice names the fact the reader can act on. It used to be the shared
+    // `invalid_input`, which told someone who had just picked a file that the values
+    // they typed were wrong.
+    expect(refusal.notice).toBe("asset_empty");
     expect(await getDb().select().from(assets)).toHaveLength(0);
   });
 
@@ -177,6 +179,31 @@ describe("uploadAsset", () => {
     });
     expect(await reasonOf(uploadAsset(owner, disguised))).toBe("asset_unsupported_media");
     expect(await getDb().select().from(assets)).toHaveLength(0);
+  });
+
+  it("names each rejection on screen instead of one generic failure", async () => {
+    // The machine code goes to the log; the notice is what the reader sees. Four
+    // distinct files, four distinct sentences — otherwise a refused upload reads as
+    // "the form is wrong" no matter what was actually wrong with the file.
+    const cases: Array<[string, File, string]> = [
+      ["empty", new File([new Uint8Array()], "e.png", { type: "image/png" }), "asset_empty"],
+      [
+        "disguised",
+        new File([new Uint8Array(Buffer.from("%PDF-1.7\n", "ascii"))], "d.png", {
+          type: "image/png",
+        }),
+        "asset_unsupported_format",
+      ],
+      [
+        "truncated",
+        new File([new Uint8Array(PNG.subarray(0, 20))], "t.png", { type: "image/png" }),
+        "asset_corrupt",
+      ],
+    ];
+    for (const [label, file, notice] of cases) {
+      const refusal = await refusalOf(uploadAsset(owner, file));
+      expect(refusal.notice, label).toBe(notice);
+    }
   });
 
   it("refuses a truncated image rather than storing what cannot be opened", async () => {

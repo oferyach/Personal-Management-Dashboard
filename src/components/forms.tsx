@@ -90,6 +90,7 @@ export function TextField({
   value,
   hint,
   autoComplete,
+  placeholder,
   required,
   machine,
   disabled,
@@ -100,6 +101,7 @@ export function TextField({
   value?: string;
   hint?: string;
   autoComplete?: string;
+  placeholder?: string;
   required?: boolean;
   /** Machine-shaped values (emails, host names, ISO values, secrets) render LTR. */
   machine?: boolean;
@@ -115,6 +117,7 @@ export function TextField({
         name={name}
         type={type}
         defaultValue={value}
+        placeholder={placeholder}
         autoComplete={autoComplete}
         required={required}
         disabled={disabled}
@@ -164,6 +167,55 @@ export function SelectField({
           </option>
         ))}
       </select>
+      {hint ? <p className="text-muted-foreground mt-1 text-xs">{hint}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * A multi-line text field.
+ *
+ * Lives here rather than in a page because three consoles already needed the same
+ * shape; the `rows` default is a suggestion, not a limit, because the control is
+ * resizable.
+ */
+export function TextAreaField({
+  name,
+  label,
+  value,
+  hint,
+  rows = 3,
+  maxLength,
+  placeholder,
+  disabled,
+  required,
+}: {
+  name: string;
+  label: string;
+  value?: string;
+  hint?: string;
+  rows?: number;
+  maxLength?: number;
+  placeholder?: string;
+  disabled?: boolean;
+  required?: boolean;
+}) {
+  return (
+    <div>
+      <label htmlFor={name} className="text-muted-foreground block text-sm">
+        {label}
+      </label>
+      <textarea
+        id={name}
+        name={name}
+        defaultValue={value}
+        rows={rows}
+        maxLength={maxLength}
+        placeholder={placeholder}
+        disabled={disabled}
+        required={required}
+        className="border-border bg-background text-foreground mt-1 w-full resize-y rounded-(--radius-card) border px-3 py-2 text-sm disabled:opacity-60"
+      />
       {hint ? <p className="text-muted-foreground mt-1 text-xs">{hint}</p> : null}
     </div>
   );

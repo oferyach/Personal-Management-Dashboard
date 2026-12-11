@@ -1,10 +1,14 @@
 import { redirect } from "next/navigation";
+import { DateTimeField } from "@/components/DateTimeField";
 
 import { Feedback, SectionCard, SubmitButton } from "@/components/forms";
 import { getI18n } from "@/i18n/requestLocale";
 import { requirePageUser } from "@/lib/requestAuth";
 import { listEvents, readEvent } from "@/lib/events";
 import { getHolidaysRange, getDefaultHolidayColors } from "@/lib/holidays";
+import { reminderOptions, reminderStatusLabel, selectedReminderValue } from "@/lib/reminderOptions";
+import { formatDate, formatInstant } from "@/lib/dateFormat";
+import { readPreferences } from "@/lib/preferences";
 import { deleteEventAction, updateEventAction } from "./actions";
 import CalendarClient from "./CalendarClient";
 
@@ -19,32 +23,6 @@ function defaultWindow(): { from: string; to: string } {
     from: new Date(now - 7 * DAY_MS).toISOString(),
     to: new Date(now + 31 * DAY_MS).toISOString(),
   };
-}
-
-/** Format an ISO instant for display in the user's timezone. */
-function formatInstant(iso: string, locale: string): string {
-  try {
-    return new Date(iso).toLocaleString(locale, {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-    });
-  } catch {
-    return iso;
-  }
-}
-
-/** Format an ISO instant as date-only (for all-day events). */
-function formatDate(iso: string, locale: string): string {
-  try {
-    return new Date(iso).toLocaleDateString(locale, {
-      month: "short",
-      day: "numeric",
-    });
-  } catch {
-    return iso.slice(0, 10);
-  }
 }
 
 /** Status badge color based on event status. */
@@ -82,6 +60,9 @@ export default async function CalendarPage({
   const { user } = await requirePageUser();
   const { dict, locale } = await getI18n();
   const t = dict.calendar as Record<string, unknown>;
+  // The reader's own zone. These lines used to call `toLocaleString` with no time
+  // zone at all, so every event time on this page was drawn in the server's zone.
+  const timeZone = readPreferences(user.id).timezone;
   const params = await searchParams;
 
   // Determine view mode and date
@@ -157,6 +138,9 @@ export default async function CalendarPage({
         holidayCategories={holidayCategories}
         holidayColors={holidayColors}
         holidays={allHolidays}
+        reminderChoices={reminderOptions(null, dict.tasks)}
+        reminderLabel={dict.tasks.createReminder}
+        timeZone={timeZone}
       />
 
       {/* Edit form (server-rendered, shown when ?edit= is present) */}
@@ -192,14 +176,11 @@ export default async function CalendarPage({
                     *
                   </span>
                 </label>
-                <input
+                <DateTimeField
                   id="edit-start"
                   name="start"
-                  type="datetime-local"
-                  required
-                  defaultValue={editEvent.startAt.slice(0, 16)}
-                  className="border-border bg-background ltr-island mt-1 w-full rounded-(--radius-card) border px-3 py-2 font-mono text-sm"
-                  dir="ltr"
+                  value={editEvent.startAt}
+                  timeZone={timeZone}
                 />
               </div>
 
@@ -210,14 +191,11 @@ export default async function CalendarPage({
                     *
                   </span>
                 </label>
-                <input
+                <DateTimeField
                   id="edit-end"
                   name="end"
-                  type="datetime-local"
-                  required
-                  defaultValue={editEvent.endAt.slice(0, 16)}
-                  className="border-border bg-background ltr-island mt-1 w-full rounded-(--radius-card) border px-3 py-2 font-mono text-sm"
-                  dir="ltr"
+                  value={editEvent.endAt}
+                  timeZone={timeZone}
                 />
               </div>
 
@@ -279,6 +257,29 @@ export default async function CalendarPage({
                   }
                   className="border-border bg-background mt-1 w-full rounded-(--radius-card) border px-3 py-2 text-sm"
                 />
+              </div>
+
+              <div>
+                <label htmlFor="edit-reminder" className="text-muted-foreground block text-sm">
+                  {typeof t.formReminderLabel === "string"
+                    ? t.formReminderLabel
+                    : dict.calendar.formReminderLabel}
+                </label>
+                <select
+                  id="edit-reminder"
+                  name="reminderMinutes"
+                  defaultValue={selectedReminderValue(
+                    editEvent.reminderMinutes,
+                    editEvent.reminderDisabled,
+                  )}
+                  className="border-border bg-background mt-1 w-full rounded-(--radius-card) border px-3 py-2 text-sm"
+                >
+                  {reminderOptions(editEvent.reminderMinutes, dict.tasks).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="sm:col-span-2">
@@ -418,8 +419,8 @@ export default async function CalendarPage({
                       <td className="py-3 pr-4">
                         <div className="ltr-island font-mono text-xs" dir="ltr">
                           {evt.isAllDay
-                            ? formatDate(evt.startAt, locale)
-                            : formatInstant(evt.startAt, locale)}
+                            ? formatDate(evt.startAt, timeZone)
+                            : formatInstant(evt.startAt, timeZone)}
                         </div>
                         {evt.isAllDay ? (
                           <span className="text-muted-foreground text-xs">
@@ -427,7 +428,7 @@ export default async function CalendarPage({
                           </span>
                         ) : (
                           <span className="text-muted-foreground ltr-island text-xs" dir="ltr">
-                            → {formatInstant(evt.endAt, locale)}
+                            → {formatInstant(evt.endAt, timeZone)}
                           </span>
                         )}
                       </td>
@@ -436,6 +437,17 @@ export default async function CalendarPage({
                         {evt.category && (
                           <span className="text-muted-foreground text-xs">{evt.category}</span>
                         )}
+                      </td>
+                      <td className="hidden py-3 pr-4 sm:table-cell">
+                        <span className="text-muted-foreground text-xs">
+                          {reminderStatusLabel(
+                            {
+                              reminderMinutes: evt.reminderMinutes,
+                              reminderDisabled: evt.reminderDisabled,
+                            },
+                            dict.tasks,
+                          )}
+                        </span>
                       </td>
                       <td className="hidden py-3 pr-4 sm:table-cell">
                         <span className={`text-xs font-medium ${statusColor(evt.status)}`}>

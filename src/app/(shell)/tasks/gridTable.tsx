@@ -32,7 +32,7 @@ export type TaskGridRow = {
   priorityOptions: TaskGridOption[];
   projectId: string;
   projectOptions: TaskGridOption[];
-  /** `type="datetime-local"` value, never a date-only string. */
+  /** `DD/MM/YYYY HH:mm` in the reader's zone, never a date-only string. */
   due: string;
   /** Localized human-readable value used as the input tooltip. */
   dueDisplay: string;
@@ -41,6 +41,15 @@ export type TaskGridRow = {
   updatedLabel: string;
   /** ISO instant behind that label; the column sorts on this, not the label. */
   updatedISO: string;
+  /**
+   * What this row's reminder will do, already localised.
+   *
+   * Read-only and derived on the server: the three states (muted, following the profile,
+   * a fixed offset) collapse into one line of copy, and the profile behind "my default"
+   * is not per-row data. Sorting happens on this string, which is the same text the
+   * reader sees.
+   */
+  reminderLabel: string;
   /** Row id, carried so the server action can be addressed by the client. */
   taskId: string;
 };
@@ -51,6 +60,7 @@ export type TaskGridLabels = {
   colPriority: string;
   colProject: string;
   colDue: string;
+  colReminder: string;
   /** Button label that opens the row's calendar popover. */
   rowCalendar: string;
   colProgress: string;
@@ -300,15 +310,24 @@ function dueCell(label: string, calendarLabel: string) {
         <label className="sr-only" htmlFor={`task-field-${data.id}-due`}>
           {label}
         </label>
+        {/*
+          A text field rather than the five selects `DateTimeField` renders: this cell is
+          one row of a dense grid and cannot hold them. It is 24-hour because the format is
+          `DD/MM/YYYY HH:mm`, which no browser locale reorders and no clock system converts.
+          The same instant is shown as a title, so the reader can check before saving.
+        */}
         <input
           className="task-cell-control ltr-island hover:border-border hover:bg-background focus:border-accent focus:bg-background w-full min-w-0 cursor-text rounded-md border border-transparent bg-transparent px-2 py-1.5 text-inherit transition-colors"
           id={`task-field-${data.id}-due`}
           name="due"
           form={rowForm(data)}
-          type="datetime-local"
+          type="text"
+          inputMode="numeric"
           dir="ltr"
+          placeholder="DD/MM/YYYY HH:mm"
           value={value}
           title={data.dueDisplay}
+          aria-label={label}
           onChange={(event) => setValue(event.currentTarget.value)}
         />
         <button
@@ -369,6 +388,13 @@ function updatedCell() {
         {data.updatedLabel}
       </time>
     );
+  };
+}
+
+function reminderCell() {
+  return function ReminderCell({ data }: CustomCellRendererProps<TaskGridRow>) {
+    if (!data) return null;
+    return <span className="text-muted-foreground text-xs">{data.reminderLabel}</span>;
   };
 }
 
@@ -458,6 +484,14 @@ export function TaskGrid({ rows, labels }: { rows: TaskGridRow[]; labels: TaskGr
       cellRenderer: dueCell(labels.colDue, labels.rowCalendar),
       minWidth: 246,
       flex: 1.25,
+    }),
+    column({
+      field: "reminderLabel",
+      headerName: labels.colReminder,
+      cellRenderer: reminderCell(),
+      minWidth: 132,
+      maxWidth: 176,
+      flex: 0.7,
     }),
     column({
       field: "progress",

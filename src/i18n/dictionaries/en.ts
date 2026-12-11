@@ -99,7 +99,27 @@ export const en: Dictionary = {
     createPriority: "Priority",
     createProject: "Project",
     noProject: "No project",
+    createAssignee: "Assignee",
+    noAssignee: "Unassigned",
+    assigneeHint: "The assignee is notified and sees the task in their own list.",
     createDue: "Due",
+    createReminder: "Remind me before the due time",
+    // The key used to be `noReminder` for the option that says "Use my default", which
+    // read as a promise the option did not keep: that choice hands the decision to the
+    // profile offsets, so it can and does produce reminders. The two choices are now
+    // spelled as they behave.
+    neverRemind: "No reminder",
+    useDefaultReminders: "Use my default",
+    reminderHint:
+      "Minutes before the due time. “No reminder” silences this item for good; “Use my default” follows the offsets set in your profile.",
+    reminderMinutes: "{count} minutes before",
+    reminderHours: "{count} hours before",
+    reminderDay: "1 day before",
+    reminderDays: "{count} days before",
+    atTime: "At the time",
+    reminderNone: "No reminder",
+    reminderDefault: "My default",
+    colReminder: "Reminder",
     createDescription: "Description",
     createProgress: "Progress",
     createSubmit: "Create",
@@ -245,14 +265,28 @@ export const en: Dictionary = {
     version_conflict: "The project changed after this view was drawn. Reload it before editing.",
     member_is_owner: "The owner of a project cannot be removed from it.",
     project_has_tasks: "The project still has tasks attached; detach them first.",
+    asset_unsupported_format:
+      "That file format is not accepted. Only PNG, JPEG, GIF and WebP can be stored.",
+    asset_too_large: "That file is larger than the 25 MiB limit for a single asset.",
+    asset_empty: "The selected file is empty.",
+    asset_corrupt:
+      "That file looks like an image but is truncated or damaged, so it was not stored.",
+    asset_missing: "No file was selected for the upload.",
+    smtp_test_sent: "The mail server accepted the test message.",
+    smtp_test_failed:
+      "The mail server refused the test message. The reason is shown above the form.",
+    invalid_reminder:
+      "The reminder time is not one the system offers. Pick it again from the list.",
+    start_in_past:
+      "That time has already passed, so no reminder could be sent for it. Pick a future time.",
     failed: "The action failed.",
   },
 
   doneNotices: {
     taskCreated: "Task created.",
     taskUpdated: "Task updated.",
-    taskCompleted: "Task marked as done.",
     taskDeleted: "Task deleted.",
+    smtp_settings_saved: "Mail settings saved. The next reminder will use them.",
     saved: "Changes saved.",
     nameUpdated: "Display name updated.",
     passwordChanged: "Password changed.",
@@ -272,6 +306,13 @@ export const en: Dictionary = {
     eventCreated: "Event created.",
     eventUpdated: "Event updated.",
     eventDeleted: "Event deleted.",
+    assetUploaded: "File uploaded.",
+    assetDeleted: "Asset record deleted.",
+    assetUpdated: "Asset details saved.",
+    assetUnlinked: "Project link removed.",
+    notificationRead: "Marked as read.",
+    notificationsRead: "All notifications marked as read.",
+    notificationDeleted: "Notification deleted.",
     projectCreated: "Project created.",
     projectUpdated: "Project updated.",
     projectDeleted: "Project deleted.",
@@ -308,6 +349,10 @@ export const en: Dictionary = {
     impersonation_stopped: "Impersonation stopped",
     rate_limited: "Rate limited",
     asset_uploaded: "Asset uploaded",
+    asset_updated: "Asset updated",
+    asset_deleted: "Asset deleted",
+    integration_settings_updated: "Integration settings updated",
+    integration_test_mail: "Integration test mail",
   },
 
   calendar: {
@@ -386,6 +431,7 @@ export const en: Dictionary = {
     formCategoryPlaceholder: "Category (optional)",
     formColorLabel: "Color",
     formLocationLabel: "Location",
+    formReminderLabel: "Remind me before the start",
     formLocationPlaceholder: "Location (optional)",
     formStatusTentative: "Tentative",
     formStatusConfirmed: "Confirmed",
@@ -549,6 +595,7 @@ export const en: Dictionary = {
     tabs: {
       profile: "My profile",
       security: "Security and account",
+      integrations: "Integrations",
     },
     profile: {
       title: "My profile",
@@ -651,6 +698,54 @@ export const en: Dictionary = {
       },
       requiresPassword: "Enter your password to perform this action.",
     },
+    /**
+     * Mail delivery configuration (3D). Only a super admin reaches this page, and
+     * the app password is write-only: once saved it is shown as a fact, never as a
+     * value that could be copied out of the page.
+     */
+    integrations: {
+      title: "Integrations",
+      subtitle:
+        "Outbound mail. Reminders are delivered through this server and mirrored into each user's inbox.",
+      smtpTitle: "Mail server (SMTP)",
+      smtpSubtitle:
+        "For Gmail, use an app password rather than your account password, and leave 2-step verification on.",
+      host: "Server",
+      hostHint: "smtp.gmail.com",
+      port: "Port",
+      security: "Encryption",
+      securityValues: {
+        starttls: "STARTTLS (recommended, port 587)",
+        tls: "Implicit TLS (port 465)",
+        auto: "Let the library decide",
+      },
+      user: "Username",
+      userHint: "Usually the full mailbox address.",
+      password: "App password",
+      passwordSet: "A password is stored.",
+      passwordUnset: "No password is stored.",
+      passwordHint: "Stored encrypted. Leave blank to keep the stored password.",
+      from: "From address",
+      fromName: "From name",
+      sourceLabel: "Configuration source",
+      sourceDatabase: "Saved in the application database",
+      sourceEnvironment: "From environment variables",
+      sourceNone: "Not configured",
+      save: "Save settings",
+      testTitle: "Send a test message",
+      testUsesStored:
+        "Sends one message through the mail server configured above. Save the settings first if you have changed them.",
+      message: "Message",
+      messageHint:
+        "Optional. Left blank, a short default message is sent instead. Up to 2000 characters.",
+      testTo: "Send to",
+      testSubmit: "Send test email",
+      testSent: "The test message was accepted by the mail server.",
+      testFailed: "The test message failed. The reason is shown below.",
+      lastTest: "Last test",
+      lastTestOk: "delivered",
+      lastTestFailed: "failed",
+    },
   },
 
   usersPage: {
@@ -728,6 +823,38 @@ export const en: Dictionary = {
       info: "Notice",
     },
     note: "Details are redacted before storage: passwords, tokens and keys are never recorded.",
+    /* The work feed. `activity_log` and `audit_logs` are different trails: the audit
+       one is the operator's security record and is admin-only, while this one is what
+       people did to their own work and is scoped by `activity.view.*`. They used to be
+       conflated, so a reader looking for "what happened to this event" found only
+       sign-ins and permission changes. */
+    workTitle: "Work activity",
+    workSubtitle: "Changes to events, tasks, projects and assets, newest first.",
+    workEmpty: "No work activity recorded.",
+    auditTitle: "Audit trail",
+    auditSubtitle: "Security and administrative events.",
+    resourceFilterLabel: "Item type",
+    resourceFilterAll: "All items",
+    resource: {
+      event: "Event",
+      task: "Task",
+      project: "Project",
+      asset: "Asset",
+      tag: "Tag",
+    },
+    actions: {
+      created: "created",
+      updated: "updated",
+      deleted: "deleted",
+      completed: "completed",
+      reopened: "reopened",
+      progress_changed: "progress changed",
+      tag_attached: "tag attached",
+      tag_detached: "tag removed",
+      metadata_changed: "details changed",
+      synchronized: "synchronized",
+    },
+    by: "by",
   },
 
   /** Copy for the project console (work item 1.8). */
@@ -837,6 +964,165 @@ export const en: Dictionary = {
     },
     taskAssignSubmit: "Attach task",
     taskUnassignSubmit: "Detach task",
+  },
+
+  /** Copy for the notification centre (3H). */
+  notificationsPage: {
+    title: "Notifications",
+    subtitle:
+      "Reminders and activity addressed to you. Read state is yours alone; nobody else can see this list.",
+    filterLabel: "Show",
+    filterAll: "All",
+    filterUnread: "Unread",
+    filterRead: "Read",
+    unreadCount: "unread",
+    empty: "Nothing here yet.",
+    markAllRead: "Mark all as read",
+    markRead: "Mark as read",
+    deleteLabel: "Delete",
+    justNow: "just now",
+    paginationLabel: "Notification pages",
+    previousPage: "Previous",
+    nextPage: "Next",
+    pageLabel: "Page",
+    pageOf: "of",
+    /**
+     * Stored messages. A notification holds a key and parameters, so the same row
+     * reads correctly in whichever language the reader has chosen. `{title}` and
+     * `{when}` are the parameters the pipeline supplies.
+     */
+    messages: {
+      reminderDue: "Reminder: {title}",
+      overdueTask: "Overdue task: {title}",
+      taskAssigned: "You were assigned “{title}”",
+    },
+    /**
+     * Operator view. Only privileged accounts reach it; the values are machine
+     * facts (an address, a subject line, an error string), never translated.
+     */
+    deliveryAdmin: {
+      heading: "Delivery failures",
+      subtitle:
+        "Recent notification emails that could not be sent. The worker retries them on its next pass.",
+      empty: "No failed deliveries.",
+      recipient: "Recipient",
+      subject: "Subject",
+      error: "Error",
+      at: "When",
+    },
+  },
+
+  /** Copy for the asset console (roadmap 4.4). */
+  assetsPage: {
+    title: "Assets",
+    subtitle:
+      "Your files are catalogued, hashed and described with metadata. The original is never altered — only the record around it changes.",
+    filterLabel: "Filter",
+    filterAll: "All",
+    filterPlaceholder: "Name or file name…",
+    filterHint: "Search and filters apply to your own assets only.",
+    filterTitle: "Filter and sort assets",
+    filterKind: "Media kind",
+    filterStatus: "Catalogue status",
+    filterFrom: "Created from",
+    filterTo: "Created up to the end of",
+    filterSearch: "Search within",
+    filterSort: "Sort by",
+    filterDir: "Direction",
+    filterApply: "Apply",
+    clearFilters: "Clear filters",
+    matchCount: "assets",
+    dirAsc: "Ascending",
+    dirDesc: "Descending",
+    paginationLabel: "Asset pages",
+    previousPage: "Previous",
+    nextPage: "Next",
+    pageLabel: "Page",
+    pageOf: "of",
+    denied: "You do not have permission to view assets.",
+    empty: "No items match the current filters.",
+    emptyLibrary: "Your library is still empty. Uploading a file is the way to start.",
+    uploadTitle: "Upload a file",
+    uploadSubmit: "Upload",
+    uploadHint:
+      "The file is stored unaltered; derived representations are regenerated on demand and never overwrite the original.",
+    uploadNoPermission: "You do not have permission to upload files.",
+    kinds: {
+      image: "Image",
+      video: "Video",
+      other: "Other",
+    },
+    statuses: {
+      pending: "Awaiting catalogue",
+      indexed: "Catalogued",
+      failed: "Cataloguing failed",
+      unsupported: "Partially supported format",
+    },
+    sorts: {
+      created_at: "Created",
+      updated_at: "Last updated",
+      name: "Name",
+      kind: "Kind",
+      status: "Status",
+    },
+    columns: {
+      name: "Name",
+      kind: "Kind",
+      size: "Size",
+      status: "Status",
+      created: "Created",
+      updated: "Updated",
+      projects: "Projects",
+    },
+    detail: {
+      title: "Asset details",
+      editTitle: "Edit asset details",
+      originalFilename: "Original name",
+      mimeType: "File type",
+      byteSize: "Size",
+      dimensions: "Dimensions",
+      owner: "Owner",
+      filesTitle: "Stored representations",
+      noFiles: "No stored representations have been generated for this asset yet.",
+      extractedTitle: "Metadata extracted from the file",
+      extractedEmpty: "Nothing was extracted. This is a normal state, not a failure.",
+      providerTitle: "Metadata from an external provider",
+      providerEmpty: "A local upload has no external provider.",
+      providerNote:
+        "These values describe the item at somebody else's service and may disagree with the local copy. The two sources are kept apart on purpose.",
+      notesLabel: "My notes",
+      descriptionLabel: "Description",
+      saveSubmit: "Save changes",
+    },
+    preview: {
+      image: "Preview",
+      video: "Video preview",
+      notPreviewable:
+        "This format cannot be previewed in a browser; only the download is available.",
+      download: "Download original",
+      missing: "The file itself is not in storage, although the record exists.",
+    },
+    delete: {
+      title: "Delete record",
+      submit: "Delete record",
+      confirm: "Delete this record? The stored file is removed as well.",
+      confirmWord: "I understand this cannot be undone",
+    },
+    projects: {
+      title: "Linked projects",
+      subtitle:
+        "An asset can be attached to more than one project. Detaching never deletes the file.",
+      empty: "This asset is not attached to any project yet.",
+      emptyCell: "None",
+      projectLabel: "Project",
+      noProjects: "You are not a member of any project yet, so there is nothing to attach.",
+      linkSubmit: "Attach",
+      unlinkSubmit: "Detach",
+      statusActive: "Active",
+      statusPaused: "Paused",
+      statusCompleted: "Completed",
+      statusCancelled: "Cancelled",
+    },
   },
 
   errors: {

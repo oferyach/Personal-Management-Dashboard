@@ -3,6 +3,9 @@
 import { useState, useCallback, useMemo } from "react";
 import { createEventAction, deleteEventAction } from "./actions";
 import type { EventRecord } from "@/lib/events";
+import { clockOf, dayOf, formatInstant } from "@/lib/dateFormat";
+import { NO_REMINDER_VALUE, type ReminderChoice } from "@/lib/reminderOptions";
+import { DateTimeField } from "@/components/DateTimeField";
 import type { Holiday } from "@/lib/holidays";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -90,10 +93,23 @@ function isToday(d: Date): boolean {
   return isSameDay(d, now);
 }
 
-function formatHour(h: number, locale: string): string {
-  return new Date(2000, 0, 1, h, 0).toLocaleTimeString(locale, {
-    hour: "numeric",
+/**
+ * A day heading: the weekday stays a word in the reader's language, the date is
+ * `DD/MM/YYYY`. Mixing them here is deliberate — "Monday, 14/12/2026" reads as a
+ * named day with an unambiguous date, where an all-spelled-out version does not
+ * survive a locale that orders month first.
+ */
+function dayHeading(date: string | Date, locale: string): string {
+  const day = date instanceof Date ? date : new Date(`${date}T00:00:00`);
+  return `${day.toLocaleDateString(locale, { weekday: "long" })}, ${dayOf(day)}`;
+}
+
+function formatHour(h: number): string {
+  return new Date(2000, 0, 1, h, 0).toLocaleTimeString(undefined, {
+    hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
+    hourCycle: "h23",
   });
 }
 
@@ -278,7 +294,7 @@ function WeekView({
         <div className="w-16 flex-shrink-0">
           {hours.map((h) => (
             <div key={h} className="text-muted-foreground -mt-2 h-12 pr-2 text-right text-xs">
-              {formatHour(h, locale)}
+              {formatHour(h)}
             </div>
           ))}
         </div>
@@ -324,15 +340,9 @@ function WeekView({
                           <div className="truncate font-semibold">{evt.title}</div>
                           {!evt.isAllDay && (
                             <div className="truncate opacity-80">
-                              {evt._startD.toLocaleTimeString(locale, {
-                                hour: "numeric",
-                                minute: "2-digit",
-                              })}
+                              {clockOf(evt._startD)}
                               {" – "}
-                              {evt._endD.toLocaleTimeString(locale, {
-                                hour: "numeric",
-                                minute: "2-digit",
-                              })}
+                              {clockOf(evt._endD)}
                             </div>
                           )}
                         </>
@@ -390,13 +400,7 @@ function DayView({
       <div className="border-border bg-card sticky top-0 z-10 grid grid-cols-2 border-b">
         <div />
         <div className="py-2 text-center">
-          <div className="text-sm font-semibold">
-            {new Date(date + "T00:00:00").toLocaleDateString(locale, {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-            })}
-          </div>
+          <div className="text-sm font-semibold">{dayHeading(date, locale)}</div>
         </div>
       </div>
       {/* Time grid */}
@@ -408,7 +412,7 @@ function DayView({
               key={`label-${h}`}
               className="text-muted-foreground -mt-2 h-12 pr-2 text-right text-xs"
             >
-              {formatHour(h, locale)}
+              {formatHour(h)}
             </div>
           ))}
         </div>
@@ -454,9 +458,9 @@ function DayView({
                 <div className="font-semibold">{evt.title}</div>
                 {!evt.isAllDay && (
                   <div className="text-xs opacity-80">
-                    {evt._startD.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}
+                    {clockOf(evt._startD)}
                     {" – "}
-                    {evt._endD.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}
+                    {clockOf(evt._endD)}
                   </div>
                 )}
                 {evt.location && <div className="mt-0.5 text-xs opacity-70">📍 {evt.location}</div>}
@@ -475,10 +479,17 @@ function QuickAddForm({
   state,
   dict,
   onClose,
+  reminderChoices,
+  reminderLabel,
+  timeZone,
 }: {
   state: QuickAddState;
   dict: Record<string, unknown>;
   onClose: () => void;
+  reminderChoices: ReminderChoice[];
+  reminderLabel: string;
+  /** The reader's zone; the picker shows and submits this zone's wall clock. */
+  timeZone: string;
 }) {
   const t = (key: string): string => {
     const parts = key.split(".");
@@ -528,28 +539,32 @@ function QuickAddForm({
               <label htmlFor="qa-start" className="text-muted-foreground block text-sm">
                 {t("formStartLabel")}
               </label>
-              <input
-                id="qa-start"
-                name="start"
-                type="datetime-local"
-                defaultValue={defaultStart}
-                className="border-border bg-background mt-1 w-full rounded-lg border px-3 py-2 font-mono text-sm"
-                dir="ltr"
-              />
+              <DateTimeField id="qa-start" name="start" value={defaultStart} timeZone={timeZone} />
             </div>
             <div>
               <label htmlFor="qa-end" className="text-muted-foreground block text-sm">
                 {t("formEndLabel")}
               </label>
-              <input
-                id="qa-end"
-                name="end"
-                type="datetime-local"
-                defaultValue={defaultEnd}
-                className="border-border bg-background mt-1 w-full rounded-lg border px-3 py-2 font-mono text-sm"
-                dir="ltr"
-              />
+              <DateTimeField id="qa-end" name="end" value={defaultEnd} timeZone={timeZone} />
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="qa-reminder" className="text-muted-foreground block text-sm">
+              {reminderLabel}
+            </label>
+            <select
+              id="qa-reminder"
+              name="reminderMinutes"
+              defaultValue={NO_REMINDER_VALUE}
+              className="border-border bg-background mt-1 w-full rounded-lg border px-3 py-2 text-sm"
+            >
+              {reminderChoices.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -658,23 +673,13 @@ function EventDetailModal({
           <div className="flex gap-2">
             <span className="text-muted-foreground w-20">{t("detailStart")}:</span>
             <span dir="ltr" className="font-mono text-xs">
-              {evt._startD.toLocaleString((dict.locale as string) || "en", {
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              })}
+              {formatInstant(evt._startD, null)}
             </span>
           </div>
           <div className="flex gap-2">
             <span className="text-muted-foreground w-20">{t("detailEnd")}:</span>
             <span dir="ltr" className="font-mono text-xs">
-              {evt._endD.toLocaleString((dict.locale as string) || "en", {
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              })}
+              {formatInstant(evt._endD, null)}
             </span>
           </div>
           {evt.location && (
@@ -733,8 +738,12 @@ export default function CalendarClient({
   holidayCategories,
   holidayColors,
   holidays,
+  reminderChoices,
+  reminderLabel,
+  timeZone,
 }: {
   events: EventRecord[];
+  timeZone: string;
   locale: string;
   dict: Record<string, unknown>;
   initialView: ViewMode;
@@ -742,6 +751,15 @@ export default function CalendarClient({
   holidayCategories: string[];
   holidayColors: Record<string, string>;
   holidays: Holiday[];
+  /**
+   * The reminder choices, built on the server.
+   *
+   * Passed pre-rendered rather than derived here because the copy lives in the tasks
+   * dictionary and this component only receives the calendar's. Building the options
+   * server-side keeps one translation path instead of a second, weaker one.
+   */
+  reminderChoices: ReminderChoice[];
+  reminderLabel: string;
 }) {
   const [view, setView] = useState<ViewMode>(initialView);
   const [currentDate, setCurrentDate] = useState(new Date(initialDate + "T00:00:00"));
@@ -838,18 +856,11 @@ export default function CalendarClient({
   const dateLabel =
     view === "month"
       ? currentDate.toLocaleDateString(locale, { year: "numeric", month: "long" })
-      : view === "week"
-        ? currentDate.toLocaleDateString(locale, {
-            month: "long",
-            day: "numeric",
-            year: "numeric",
-          })
-        : currentDate.toLocaleDateString(locale, {
-            weekday: "long",
-            month: "long",
-            day: "numeric",
-            year: "numeric",
-          });
+      : // A month is a range, not a date, so it stays spelled out; the week and day
+        // labels name a date and use the same DD/MM/YYYY as everywhere else.
+        view === "week"
+        ? dayOf(currentDate)
+        : dayHeading(currentDate, locale);
 
   return (
     <div className="flex flex-col gap-4">
@@ -996,7 +1007,16 @@ export default function CalendarClient({
       </div>
 
       {/* Quick add form */}
-      {quickAdd && <QuickAddForm state={quickAdd} dict={dict} onClose={() => setQuickAdd(null)} />}
+      {quickAdd && (
+        <QuickAddForm
+          state={quickAdd}
+          dict={dict}
+          onClose={() => setQuickAdd(null)}
+          reminderChoices={reminderChoices}
+          reminderLabel={reminderLabel}
+          timeZone={timeZone}
+        />
+      )}
 
       {/* Event detail modal */}
       {selectedEvent && (

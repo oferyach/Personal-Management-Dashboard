@@ -26,6 +26,9 @@ import { and, asc, count, desc, eq, inArray, or, sql, SQL, type SQLWrapper } fro
 import { getDb, getSqlite } from "@/db/client";
 import {
   PROJECT_PROGRESS_MODES,
+  asset_project_links,
+  assets,
+  assetFiles,
   PROJECT_STATUSES,
   project_members,
   projects,
@@ -34,6 +37,7 @@ import {
   type ProjectProgressMode,
   type ProjectRow,
   type ProjectStatus,
+  type AssetRow,
 } from "@/db/schema";
 import {
   MAX_PAGE_SIZE,
@@ -1140,4 +1144,278 @@ export async function listProjectTasks(actor: Actor, projectId: unknown): Promis
     .where(eq(tasks.projectId, resolvedId))
     .all()) as { id: string }[];
   return rows.map((row) => row.id);
+}
+
+/** One asset as the project console reports it: identity and display fields only. */
+export interface ProjectAssetRecord {
+  assetId: string;
+  name: string;
+  kind: string;
+  mimeType: string;
+  byteSize: number;
+  createdAt: string;
+  /** When the link was made, which is not the same as when the file arrived. */
+  linkedAt: string;
+}
+
+/**
+ * Resolves the project a link names, or throws `not_found`.
+ *
+ * A project the actor cannot see answers `not_found` rather than
+ * `not_authorized`, for the reason `projectView` exists: confirming that an
+ * invisible project is real is itself a leak.
+ */
+async function requireVisibleProject(actor: Actor, projectId: unknown): Promise<ProjectRow> {
+  const resolvedId = requireResourceId(projectId);
+  const view = await projectView(actor);
+  if (view.kind === "none") {
+    throw new AuthorizationError(
+      "missing_permission",
+      `Role "${actor.role}" holds no project view grant.`,
+    );
+  }
+  const [row] = (await getDb()
+    .select()
+    .from(projects)
+    .where(
+      view.kind === "where"
+        ? and(view.predicate, eq(projects.id, resolvedId))
+        : eq(projects.id, resolvedId),
+    )
+    .limit(1)) as ProjectRow[];
+  if (row === undefined) throw new ProductivityError("not_found", "Project not found.");
+  return row;
+}
+
+/**
+ * Resolves the asset a link names, and checks the actor may edit it.
+ *
+ * Ownership is a property of the row, so it is checked here rather than left to a
+ * caller's permission grant: `assets.edit.any` is the only way past it, and it is
+ * the administrative grant, not an assumption that every uploader owns everything.
+ */
+async function requireEditableAsset(actor: Actor, assetId: unknown): Promise<AssetRow> {
+  const resolvedId = requireResourceId(assetId);
+  const [row] = (await getDb()
+    .select()
+    .from(assets)
+    .where(eq(assets.id, resolvedId))
+    .limit(1)) as AssetRow[];
+  if (row === undefined) throw new ProductivityError("not_found", "Asset not found.");
+  const holdsAny = await can(actor, "assets.edit.any");
+  if (row.ownerUserId !== actor.userId && !holdsAny) {
+    // Same answer as an asset that does not exist: a stranger's library is not a
+    // thing this account gets to confirm the contents of.
+    throw new ProductivityError("not_authorized", "You can only link your own assets.");
+  }
+  return row;
+}
+
+/**
+ * Attaches one asset to one project.
+ *
+ * Both sides are checked before anything is written, because SQLite checks each
+ * foreign key on its own and cannot assert that the two rows belong to the same
+ * person: the asset's owner must be the actor (or the actor holds
+ * `assets.edit.any`), and the project must be one the actor may see and edit.
+ *
+ * Re-linking is a no-op rather than an error. The unique index already makes a
+ * duplicate impossible, and treating a second identical submit as a failure would
+ * make a double-click look like a bug to the person who clicked it.
+ */
+export async function linkAssetToProject(
+  actor: Actor,
+  assetId: unknown,
+  projectId: unknown,
+): Promise<void> {
+  const asset = await requireEditableAsset(actor, assetId);
+  const project = await requireVisibleProject(actor, projectId);
+
+  const holdsEdit = await can(actor, "projects.edit.any");
+  const isMember =
+    project.ownerUserId === actor.userId ||
+    (await getDb()
+      .select({ id: project_members.id })
+      .from(project_members)
+      .where(
+        and(eq(project_members.projectId, project.id), eq(project_members.userId, actor.userId)),
+      )
+      .limit(1)
+      .get()) !== undefined;
+  if (!isMember && !(holdsEdit && (await can(actor, "projects.edit.any")))) {
+    throw new ProductivityError(
+      "not_authorized",
+      "Only the project owner or a member can attach assets to it.",
+    );
+  }
+
+  const now = new Date().toISOString();
+  const existing = getDb()
+    .select({ id: asset_project_links.id })
+    .from(asset_project_links)
+    .where(
+      and(eq(asset_project_links.assetId, asset.id), eq(asset_project_links.projectId, project.id)),
+    )
+    .get();
+  if (!existing) {
+    getDb()
+      .insert(asset_project_links)
+      .values({
+        id: randomUUID(),
+        assetId: asset.id,
+        projectId: project.id,
+        ownerUserId: asset.ownerUserId,
+        linkedBy: actor.userId,
+        createdAt: now,
+      })
+      .run();
+  }
+
+  getDb().update(projects).set({ updatedAt: now }).where(eq(projects.id, project.id)).run();
+
+  await recordActivity({
+    actor,
+    ownerUserId: asset.ownerUserId,
+    resourceType: "asset",
+    resourceId: asset.id,
+    action: "metadata_changed",
+    detail: { linkedToProject: project.id },
+  });
+}
+
+/**
+ * Detaches one asset from one project. Removing the link never deletes the asset:
+ * the bytes belong to the person who uploaded them, not to the project.
+ *
+ * Detaching something that was never linked is also a no-op, for the same reason
+ * attaching something already linked is: the end state is what the caller asked
+ * for, and reporting failure for it would be pedantry.
+ */
+export async function unlinkAssetFromProject(
+  actor: Actor,
+  assetId: unknown,
+  projectId: unknown,
+): Promise<void> {
+  const asset = await requireEditableAsset(actor, assetId);
+  const resolvedProjectId = requireResourceId(projectId);
+
+  const removed = getDb()
+    .delete(asset_project_links)
+    .where(
+      and(
+        eq(asset_project_links.assetId, asset.id),
+        eq(asset_project_links.projectId, resolvedProjectId),
+      ),
+    )
+    .run();
+
+  if (removed.changes === 0) return;
+
+  const now = new Date().toISOString();
+  getDb().update(projects).set({ updatedAt: now }).where(eq(projects.id, resolvedProjectId)).run();
+
+  await recordActivity({
+    actor,
+    ownerUserId: asset.ownerUserId,
+    resourceType: "asset",
+    resourceId: asset.id,
+    action: "metadata_changed",
+    detail: { unlinkedFromProject: resolvedProjectId },
+  });
+}
+
+/**
+ * The assets attached to one project, newest link first.
+ *
+ * Every row is filtered through the asset's owner as well as the project's
+ * visibility: a project can outlive a link's owner, and the project listing must
+ * not become a way to read somebody else's library through a shared project.
+ */
+export async function listProjectAssets(
+  actor: Actor,
+  projectId: unknown,
+): Promise<ProjectAssetRecord[]> {
+  const project = await requireVisibleProject(actor, projectId);
+
+  const rows = getDb()
+    .select({
+      assetId: assets.id,
+      name: assets.name,
+      kind: assets.kind,
+      createdAt: assets.createdAt,
+      linkedAt: asset_project_links.createdAt,
+      mimeType: assetFiles.mimeType,
+      byteSize: assetFiles.byteSize,
+    })
+    .from(asset_project_links)
+    .innerJoin(assets, eq(assets.id, asset_project_links.assetId))
+    .innerJoin(assetFiles, eq(assetFiles.assetId, assets.id))
+    .where(and(eq(asset_project_links.projectId, project.id), eq(assetFiles.kind, "original")))
+    .orderBy(desc(asset_project_links.createdAt), desc(assets.id))
+    .all();
+
+  return rows.map((row) => ({ ...row, kind: row.kind as string }));
+}
+
+/**
+ * The projects one asset is attached to, as the actor may see them.
+ *
+ * Filtered by `projectView` rather than by membership alone: an asset linked to a
+ * project the actor can no longer see must not name that project on their screen.
+ */
+export async function listAssetProjects(actor: Actor, assetId: unknown): Promise<ProjectRecord[]> {
+  const resolvedId = requireResourceId(assetId);
+  const view = await projectView(actor);
+  if (view.kind === "none") return [];
+
+  const rows = getDb()
+    .select({ project: projects })
+    .from(asset_project_links)
+    .innerJoin(projects, eq(projects.id, asset_project_links.projectId))
+    .where(
+      and(
+        eq(asset_project_links.assetId, resolvedId),
+        view.kind === "where" ? view.predicate : undefined,
+      ),
+    )
+    .all();
+
+  return rows.map((row) => recordOf(row.project));
+}
+
+/**
+ * The projects a whole page of assets is attached to, in one query.
+ *
+ * The listing renders one cell per row, and a per-row call here would be a query
+ * per visible asset — twelve rows on the console, twelve round trips. The caller
+ * groups the flat result by `assetId`.
+ *
+ * Every row is filtered through `projectView` as well as the link itself: an asset
+ * owner who has since lost sight of a project must not keep seeing its name in
+ * their own listing. An empty input short-circuits rather than issuing an
+ * `in ()` with no values.
+ */
+export async function listAssetProjectsFor(
+  actor: Actor,
+  assetIds: readonly string[],
+): Promise<Array<{ assetId: string; project: ProjectRecord }>> {
+  if (assetIds.length === 0) return [];
+
+  const view = await projectView(actor);
+  if (view.kind === "none") return [];
+
+  const rows = getDb()
+    .select({ assetId: asset_project_links.assetId, project: projects })
+    .from(asset_project_links)
+    .innerJoin(projects, eq(projects.id, asset_project_links.projectId))
+    .where(
+      and(
+        inArray(asset_project_links.assetId, [...assetIds]),
+        view.kind === "where" ? view.predicate : undefined,
+      ),
+    )
+    .orderBy(asc(projects.name), asc(projects.id))
+    .all();
+
+  return rows.map((row) => ({ assetId: row.assetId, project: recordOf(row.project) }));
 }

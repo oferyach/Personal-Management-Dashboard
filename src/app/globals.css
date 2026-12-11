@@ -41,6 +41,42 @@
   }
 }
 
+/* Authenticated pages use the account preference. `system` deliberately leaves
+ * the media query above in charge; explicit themes override it on the shell root. */
+.pmd-theme-root {
+  min-height: 100vh;
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+
+.pmd-theme-root[data-theme="light"] {
+  color-scheme: light;
+  --color-background: oklch(0.985 0.002 250);
+  --color-foreground: oklch(0.22 0.02 262);
+  --color-card: oklch(1 0 0);
+  --color-muted: oklch(0.951 0.004 250);
+  --color-muted-foreground: oklch(0.53 0.018 262);
+  --color-border: oklch(0.895 0.006 250);
+  --color-accent: oklch(0.55 0.16 255);
+  --color-accent-foreground: oklch(0.99 0.002 250);
+}
+
+.pmd-theme-root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-background: oklch(0.18 0.012 265);
+  --color-foreground: oklch(0.95 0.006 255);
+  --color-card: oklch(0.225 0.014 265);
+  --color-muted: oklch(0.26 0.014 265);
+  --color-muted-foreground: oklch(0.72 0.014 262);
+  --color-border: oklch(0.32 0.014 265);
+  --color-accent: oklch(0.7 0.15 255);
+  --color-accent-foreground: oklch(0.18 0.012 265);
+}
+
+.pmd-theme-root[data-theme="system"] {
+  color-scheme: light dark;
+}
+
 @layer utilities {
   /*
    * LTR islands inside RTL text: file paths, hosts, versions, ISO timestamps,
@@ -90,13 +126,7 @@
   }
 }
 
-/*
- * Phase 1 app shell (spec §4 navigation).
- *
- * Hamburger toggle visible everywhere. Sidebar icon-only by default on desktop.
- * Click hamburger to expand/collapse — no hover expansion.
- * Selected item uses left border accent (no background color change).
- */
+/* Phase 1 app shell: full desktop navigation and an off-canvas mobile drawer. */
 .pmd-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -104,15 +134,23 @@
 }
 
 .pmd-nav {
-  display: none;
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: 60;
+  display: flex;
+  width: min(19rem, 86vw);
+  flex-direction: column;
+  overflow: hidden;
+  transform: translateX(-105%);
+  transition: transform 180ms ease-out;
+  box-shadow: 0 20px 45px rgb(15 23 42 / 0.24);
 }
 
-.pmd-nav-toggle {
-  display: inline-flex;
-  align-items: center;
+[dir="rtl"] .pmd-nav {
+  transform: translateX(105%);
 }
 
-/* Hide the checkbox input */
 .pmd-toggle-input {
   position: absolute;
   width: 1px;
@@ -125,7 +163,28 @@
   border: 0;
 }
 
-/* Hamburger icon lines — always 3 lines */
+#pmd-nav-toggle:checked + .pmd-shell .pmd-nav {
+  transform: translateX(0);
+}
+
+.pmd-nav-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: none;
+  cursor: pointer;
+  background: rgb(15 23 42 / 0.52);
+  backdrop-filter: blur(2px);
+}
+
+#pmd-nav-toggle:checked + .pmd-shell .pmd-nav-backdrop {
+  display: block;
+}
+
+body:has(#pmd-nav-toggle:checked) {
+  overflow: hidden;
+}
+
 .pmd-hamburger {
   display: flex;
   flex-direction: column;
@@ -143,97 +202,45 @@
   border-radius: 1px;
 }
 
-/* Mobile: sidebar overlay when hamburger checked */
-@media (max-width: 47.99rem) {
-  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-nav {
-    display: flex;
-    position: fixed;
-    inset-block-start: 0;
-    inset-inline-start: 0;
-    inset-block-end: 0;
-    z-index: 50;
-    width: 15rem;
-    box-shadow: 4px 0 12px rgba(0, 0, 0, 0.15);
-  }
+.pmd-nav-active {
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+
+[dir="rtl"] .pmd-nav-active {
+  box-shadow: inset -3px 0 0 var(--color-accent);
+}
+
+.pmd-account-menu[open] > summary {
+  background: var(--color-muted);
 }
 
 @media (min-width: 48rem) {
-  /* Desktop: sidebar icon-only by default */
   .pmd-shell {
-    grid-template-columns: 3.75rem minmax(0, 1fr);
+    grid-template-columns: 16rem minmax(0, 1fr);
   }
 
   .pmd-nav {
-    display: flex;
-    width: 3.75rem;
-    overflow: hidden;
     position: sticky;
     inset-block-start: 0;
-    inset-block-end: 0;
+    z-index: 20;
+    width: 16rem;
+    height: 100vh;
+    transform: none;
+    box-shadow: none;
   }
 
-  /* Hide labels and bottom section when collapsed */
-  .pmd-nav-label,
-  .pmd-sidebar-footer {
-    opacity: 0;
-    pointer-events: none;
-    height: 0;
-    margin: 0;
-    padding: 0;
-    border: none;
-    overflow: hidden;
+  [dir="rtl"] .pmd-nav {
+    transform: none;
   }
 
-  /* Push menu items down to avoid hamburger overlap */
-  .pmd-nav > nav {
-    padding-block-start: 3rem;
+  .pmd-nav-backdrop,
+  .pmd-nav-close,
+  .pmd-menu-trigger {
+    display: none !important;
   }
 
-  /* Center icon in collapsed state */
-  .pmd-nav-item {
-    justify-content: center;
-    padding-inline-start: 0;
-    padding-inline-end: 0;
-    border-inline-start: 2px solid transparent;
-  }
-
-  /* Selected item: left border accent */
-  .pmd-nav-item.pmd-nav-active {
-    border-inline-start: 2px solid var(--color-accent);
-  }
-
-  /* Hamburger visible on desktop — always on top */
-  .pmd-nav-toggle {
-    display: inline-flex;
-    position: fixed;
-    inset-block-start: 0.75rem;
-    inset-inline-start: 0.75rem;
-    z-index: 100;
-  }
-
-  /* Expanded sidebar */
-  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell {
-    grid-template-columns: 15rem minmax(0, 1fr);
-  }
-
-  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-nav {
-    width: 15rem;
-  }
-
-  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-nav-label,
-  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-sidebar-footer {
-    opacity: 1;
-    pointer-events: auto;
-    height: auto;
-    margin: unset;
-    padding: unset;
-    border: unset;
-  }
-
-  .pmd-nav-toggle:has(#pmd-nav-toggle:checked) ~ .pmd-shell .pmd-nav-item {
-    justify-content: flex-start;
-    padding-inline-start: 0.75rem;
-    padding-inline-end: 0.75rem;
+  body:has(#pmd-nav-toggle:checked) {
+    overflow: auto;
   }
 }
 
