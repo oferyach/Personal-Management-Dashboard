@@ -67,6 +67,8 @@ export async function PATCH(
       category: body.category,
       color: body.color,
       location: body.location,
+      reminderMinutes: body.reminderMinutes,
+      reminderDisabled: body.reminderDisabled,
     } satisfies EventUpdate);
     return Response.json({ data: updated });
   } catch (error) {

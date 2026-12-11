@@ -55,6 +55,7 @@ deploy-local.*
 
 # Ad-hoc credential scratch files (never committed)
 tokens*.txt
+Gmail info for notifications.txt
 
 # Agent session artifacts
 .pi/
