@@ -53,6 +53,9 @@ export const AUDIT_ACTIONS = [
   // secret in an audit row is a secret in every backup of that table.
   "integration_settings_updated",
   "integration_test_mail",
+  // Worker administration (3I). The job id is the target; the payload is never
+  // recorded, because a reminder job's payload names its recipient.
+  "job_retried",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

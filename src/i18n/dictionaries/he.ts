@@ -184,10 +184,18 @@ export const he = {
     },
     /** Localized explanation of a measured state. The raw diagnostic string stays visible as machine data. */
     workerDetail: {
-      not_installed: "תהליך הרקע (משימות, תזכורות וסנכרון) מוצג בשלב 3; עדיין אין טבלת פעימות לב.",
+      not_installed: "תהליך הרקע לא הופעל עדיין — טבלת הנעילות ריקה. הפעלה: npm run worker.",
       online: "פעימת הלב של תהליך הרקע טרייה.",
       stale: "אין פעימת לב עדכנית — תזכורות ומשימות רקע אינן פועלות.",
       no_heartbeat: "ערכו של פעימת הלב אינו ניתן לקריאה.",
+    },
+    /** Localized labels for the job queue states (3I). The raw codes stay visible. */
+    jobState: {
+      queued: "ממתין",
+      running: "מבוצע",
+      succeeded: "הצליח",
+      failed: "נכשל",
+      cancelled: "בוטל",
     },
     integration: {
       configured: "מוגדר",
@@ -291,6 +299,7 @@ export const he = {
     taskUpdated: "mshiymt was updated.",
     taskDeleted: "המשימה נמחקה.",
     smtp_settings_saved: "הגדרות הדואר נשמרו. התזכורת הבאה תשתמש בהן.",
+    job_retried: "המשימה הוחזרה לתור.",
     saved: "השינויים נשמרו.",
     nameUpdated: "שם התצוגה עודכן.",
     passwordChanged: "הסיסמה עודכנה.",
@@ -351,6 +360,7 @@ export const he = {
     asset_deleted: "מחיקת נכס",
     integration_settings_updated: "עדכון הגדרות קישור",
     integration_test_mail: "הודעת בדיקת קישור",
+    job_retried: "הפעלה מחדש של משימה",
   },
 
   calendar: {
@@ -575,6 +585,71 @@ export const he = {
     status: {
       title: "מצב מערכת",
       subtitle: "אותו מידע המוגדר בנקודת הבדיקה /health, כפי שנקרא מהתהליך הפעיל.",
+    },
+    /** Worker administration (3I): queue, schedules, heartbeat and mail state. */
+    jobs: {
+      title: "ניהול תור המשימות",
+      subtitle:
+        "מצב התור, לוחות הזמנים, פעימת הלב של תהליך הרקע ומצב תצורת הדואר. תוכן הודעות וסודות אינם מוצגים כאן לעולם.",
+      openJobs: "ניהול תור המשימות",
+      backToStatus: "מצב מערכת",
+      manageLink: "עריכה בהגדרות הדואר",
+      cards: {
+        worker: "תהליך רקע",
+        queue: "תור המשימות",
+        schedules: "לוחות זמנים",
+        jobs: "משימות אחרונות",
+        runs: "נסיונות ביצוע אחרונים",
+        smtp: "מצב תצורת הדואר (SMTP)",
+      },
+      labels: {
+        workerId: "מזהה תהליך",
+        pid: "PID",
+        startedAt: "פועל מ-",
+        heartbeatAge: "גיל פעימת לב",
+        queued: "ממתנות",
+        running: "בביצוע",
+        failed: "נכשלו",
+        stale: "נעילה פגה (לשחזור)",
+        type: "סוג",
+        state: "מצב",
+        attempts: "נסיונות",
+        runAfter: "יועד לביצוע מ-",
+        updatedAt: "עדכון אחרון",
+        dedupeKey: "מפתח ייחוד",
+        lastError: "שגיאה אחרונה",
+        actions: "פעולה",
+        retry: "הפעלה מחדש",
+        name: "שם",
+        jobType: "סוג משימה",
+        interval: "מרווח (שניות)",
+        enabled: "מופעל",
+        nextRunAt: "הרצה הבאה",
+        lastRunAt: "הרצה אחרונה",
+        attempt: "ניסיון",
+        worker: "תהליך",
+        started: "החל",
+        finished: "הסתיים",
+        error: "שגיאה",
+        source: "מקור",
+        host: "שרת",
+        port: "פורט",
+        security: "אבטחה",
+        user: "משתמש",
+        from: "כתובת שולח",
+        fromName: "שם מציג",
+        passwordStored: "סיסמה שמורה",
+      },
+      sources: {
+        database: "מסד הנתונים",
+        environment: "משתני סביבה",
+        none: "לא מוגדר",
+      },
+      empty: {
+        jobs: "התור ריק — אין משימות מתועדות.",
+        runs: "אין נסיונות ביצוע מתועדים.",
+        schedules: "אין לוחות זמנים מוגדרים.",
+      },
     },
     /** Honest placeholders: the destination exists now, the feature comes in its own phase. */
     placeholder: {

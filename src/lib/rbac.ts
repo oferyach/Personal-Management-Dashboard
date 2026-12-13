@@ -137,6 +137,12 @@ export const PERMISSION_KEYS = [
   "settings.integrations.view",
   "settings.integrations.edit",
   "settings.system.edit",
+  // Worker administration (Phase 3I). `view` shows the queue, schedules, worker
+  // heartbeat and SMTP state — no secrets, no message bodies. `manage` adds the
+  // manual retry that re-queues failed work. Both are day-to-day operations, so
+  // `admin` holds them too.
+  "system.jobs.view",
+  "system.jobs.manage",
   // Audit (Phase 1.11 records, Phase 8 exposes).
   "audit.view",
   // Impersonation (admin support tool, audited).
@@ -291,6 +297,8 @@ export const ROLE_DEFINITIONS: readonly RoleDefinition[] = [
       "users.reset_password",
       "users.impersonate",
       "settings.integrations.view",
+      "system.jobs.view",
+      "system.jobs.manage",
       "audit.view",
     ],
   },

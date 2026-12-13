@@ -5,6 +5,7 @@ import { getI18n } from "@/i18n/requestLocale";
 import { dirOf } from "@/i18n/locales";
 import { getConfig, getEnvWarnings } from "@/lib/env";
 import { getHealthSnapshot } from "@/lib/health";
+import { can } from "@/lib/rbac";
 import { requirePageUser } from "@/lib/requestAuth";
 import { isProduction } from "@/lib/runtime";
 
@@ -91,7 +92,8 @@ function Card({
  * dictionary; every value is raw data from the process or the database.
  */
 export default async function StatusPage() {
-  await requirePageUser();
+  const { user } = await requirePageUser();
+  const mayViewJobs = await can(user.actor, "system.jobs.view");
   const env = getConfig();
   const health = getHealthSnapshot();
   const warnings = isProduction() ? [] : getEnvWarnings();
@@ -240,6 +242,11 @@ export default async function StatusPage() {
         <Link className="text-accent underline underline-offset-4" href="/">
           {dict.pages.dashboard.title}
         </Link>
+        {mayViewJobs ? (
+          <Link className="text-accent underline underline-offset-4" href="/status/jobs">
+            {dict.pages.jobs.openJobs}
+          </Link>
+        ) : null}
         <span>
           {t.footer.nextPhase}{" "}
           <code className="font-mono" dir="ltr">
