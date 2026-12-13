@@ -27,9 +27,11 @@ export const E2E_DB_PATH = `./data/e2e-${process.env.E2E_PORT ?? 4100}.db`;
 /**
  * Fills the one form that offers every name in `fields` as a (non-hidden) control
  * and asks for nothing beyond them - its own required controls must all be names in
- * `fields`. Tags that form, then clicks that form's own submit button. Throws when the
- * screen is ambiguous - two forms matching would leave a test to guess, which is a UI
- * bug, not something tests should paper over. Optional controls (a Quick Add field with a
+ * `fields`. A datetime field is a single `DD/MM/YYYY HH:mm` text input named `start`
+ * or `end`, so passing it that wall clock fills it directly. Tags that
+ * form, then clicks that form's own submit button. Throws when the screen is
+ * ambiguous - two forms matching would leave a test to guess, which is a UI bug, not
+ * something tests should paper over. Optional controls (a Quick Add field with a
  * `defaultValue`, say) may be passed without being required.
  *
  * Returns the required-name set it filled, so a test can assert what it meant.
@@ -47,6 +49,8 @@ export async function fillVisibleForm(
         ),
       );
     const nameOf = (control: Element) => control.getAttribute("name") ?? "";
+    const offers = (names: string[], name: string): boolean => names.includes(name);
+    const covers = (required: string, names: string[]): boolean => names.includes(required);
 
     const forms = Array.from(document.querySelectorAll("form"));
     const key = Object.keys(payload).slice().sort().join("|");
@@ -57,8 +61,8 @@ export async function fillVisibleForm(
       // Every asked-for name must exist, and the form must not demand a name we
       // are not prepared to fill.
       return (
-        Object.keys(payload).every((name) => names.includes(name)) &&
-        required.every((name) => Object.keys(payload).includes(name))
+        Object.keys(payload).every((name) => offers(names, name)) &&
+        required.every((name) => covers(name, Object.keys(payload)))
       );
     });
     if (matches.length !== 1) return { count: matches.length, wanted: key };
@@ -78,6 +82,9 @@ export async function fillVisibleForm(
   const matchedForm = page.locator("form[data-pmd-filled]").first();
   for (const [name, value] of Object.entries(fields)) {
     const field = matchedForm.locator(`[name=${JSON.stringify(name)}]`);
+    if ((await field.count()) === 0) {
+      throw new Error(`no control named "${name}" on the filled form`);
+    }
     if ((await field.evaluate((element) => element.tagName)) === "SELECT") {
       await field.selectOption(value);
     } else {

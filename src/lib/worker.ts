@@ -143,11 +143,22 @@ export function workerLockState(now = new Date()): {
   workerId: string | null;
   alive: boolean;
   startedAt: string | null;
+  /** Raw heartbeat instant, for the admin view's age display. */
+  heartbeatAt: string | null;
+  pid: number | null;
 } {
   const row = getDb().select().from(worker_locks).where(eq(worker_locks.id, "default")).get();
-  if (!row) return { workerId: null, alive: false, startedAt: null };
+  if (!row) {
+    return { workerId: null, alive: false, startedAt: null, heartbeatAt: null, pid: null };
+  }
   const ttlIso = new Date(now.getTime() - HEARTBEAT_TTL_MS).toISOString();
-  return { workerId: row.workerId, alive: row.heartbeatAt > ttlIso, startedAt: row.startedAt };
+  return {
+    workerId: row.workerId,
+    alive: row.heartbeatAt > ttlIso,
+    startedAt: row.startedAt,
+    heartbeatAt: row.heartbeatAt,
+    pid: row.pid,
+  };
 }
 
 /**

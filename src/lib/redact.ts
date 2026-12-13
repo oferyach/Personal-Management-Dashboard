@@ -72,6 +72,23 @@ export function redact<T>(value: T): T {
   return value;
 }
 
+/**
+ * Scrubs secret-looking runs from *inside* a longer string.
+ *
+ * `redact` answers "is this whole value a credential?"; a diagnostic is prose
+ * that may *contain* one — an echoed header, a URL with a token, a base64
+ * blob. The same thresholds are tried unanchored here, so what counts as a
+ * secret is decided in one place. Runs below the thresholds — UUIDs, job ids,
+ * hostnames, timestamps — stay readable.
+ */
+export function redactEmbedded(text: string): string {
+  // JWT-style: three or more dot-separated segments of credential length.
+  const jwtLike = /[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/g;
+  // Long opaque blob: API key, session id, base64/hex token.
+  const blob = /[A-Za-z0-9+/_-]{40,}={0,2}/g;
+  return text.replace(jwtLike, REDACTED).replace(blob, REDACTED);
+}
+
 /** Short, stable, non-reversible preview used by status pages and diagnostics. */
 export function preview(value: string, keep = 4): string {
   if (!value) return "";

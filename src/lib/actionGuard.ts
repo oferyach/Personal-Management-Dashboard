@@ -83,6 +83,7 @@ const SENSITIVE_ACTIONS = new Set<PermissionKey>([
   "roles.assign",
   "settings.integrations.edit",
   "settings.system.edit",
+  "system.jobs.manage",
 ]);
 
 export function enforceSensitiveActionRateLimit(

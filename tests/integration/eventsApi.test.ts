@@ -18,6 +18,7 @@ import {
   toEventQuery,
   updateEventBody,
 } from "@/lib/eventsApi";
+import { parseReminderSelection } from "@/lib/reminderOptions";
 import { resetTestDatabase } from "../helpers/testDb";
 
 /**
@@ -134,6 +135,95 @@ describe("request bodies", () => {
     for (const body of [{ recurrence: "daily" }, { title: "Copy" }]) {
       expect(duplicateEventBody.safeParse(body).success, JSON.stringify(body)).toBe(false);
     }
+  });
+});
+
+describe("per-item reminder fields (the calendar form seam)", () => {
+  /**
+   * The calendar actions build the body as `{...fields, ...reminderChoiceOf(formData)}`,
+   * and the choice helper returns BOTH row columns whenever the select is present — so a
+   * `.strict()` schema that declared only `reminderMinutes` rejected every submission the
+   * UI could make. The coercion trap is its companion: `z.coerce.number()` turns `null`
+   * into `0`, which would silently turn "use my default" into "remind at the start time".
+   */
+  function formBody(selection: string | null): Record<string, unknown> {
+    const choice = parseReminderSelection(selection);
+    return {
+      title: "Seam test",
+      start: "2027-01-01T09:00:00.000Z",
+      end: "2027-01-01T10:00:00.000Z",
+      ...(choice ?? undefined),
+    };
+  }
+
+  it("accepts every selection the calendar form can submit", () => {
+    for (const selection of [null, "", "none", "0", "15", "10080"]) {
+      const body = formBody(selection);
+      expect(createEventBody.safeParse(body).success, JSON.stringify(body)).toBe(true);
+      expect(
+        updateEventBody.safeParse({
+          ...body,
+          expectedUpdatedAt: "2026-12-01T09:00:00.000Z",
+        }).success,
+        JSON.stringify(body),
+      ).toBe(true);
+    }
+  });
+
+  it("keeps the three selections distinct through the wire shape", () => {
+    const none = createEventBody.parse(formBody("none"));
+    expect(none.reminderMinutes).toBeNull();
+    expect(none.reminderDisabled).toBe(true);
+
+    const useDefault = createEventBody.parse(formBody(""));
+    expect(useDefault.reminderMinutes).toBeNull();
+    expect(useDefault.reminderDisabled).toBe(false);
+
+    const offset = createEventBody.parse(formBody("15"));
+    expect(offset.reminderMinutes).toBe(15);
+    expect(offset.reminderDisabled).toBe(false);
+
+    const absent = createEventBody.parse(formBody(null));
+    expect("reminderMinutes" in absent).toBe(false);
+    expect("reminderDisabled" in absent).toBe(false);
+  });
+
+  it("does not coerce the default selection's null into an offset", () => {
+    // z.coerce.number() turns null into 0 — a real answer ("at the start time"), not
+    // the "follow my profile" NULL the form meant. The distinction is the whole point.
+    const parsed = createEventBody.parse(formBody(""));
+    expect(parsed.reminderMinutes).toBeNull();
+  });
+
+  it("keeps unknown keys rejected next to the new fields", () => {
+    const body = { ...formBody("15"), reminderOffset: 15 };
+    expect(createEventBody.safeParse(body).success).toBe(false);
+  });
+
+  it("round-trips a parsed submission through the service", async () => {
+    // The seam that broke was form body -> wire schema -> service: if either layer drops
+    // or rewrites the pair, the row will not come back with the values that were sent.
+    const body = createEventBody.parse(formBody("none"));
+    const created = await createEvent(hostActor, {
+      actor: hostActor,
+      ...body,
+      // `end` is optional on the wire but required to the service; the form always
+      // sends it, and the test body above always has it.
+      end: body.end,
+    });
+    const readBack = await readEvent(hostActor, created.id);
+    expect(readBack.reminderMinutes).toBeNull();
+    expect(readBack.reminderDisabled).toBe(true);
+
+    const updated = await updateEvent(hostActor, {
+      actor: hostActor,
+      eventId: created.id,
+      expectedUpdatedAt: readBack.updatedAt,
+      reminderMinutes: 15,
+      reminderDisabled: false,
+    });
+    expect(updated.reminderMinutes).toBe(15);
+    expect(updated.reminderDisabled).toBe(false);
   });
 });
 

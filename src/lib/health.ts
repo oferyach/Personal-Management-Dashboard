@@ -39,15 +39,13 @@ export interface HealthSnapshot {
 
 const startedAt = Date.now();
 
-function readMeta(key: string): string | null {
-  try {
-    const row = getSqlite().prepare("SELECT value FROM system_meta WHERE key = ?").get(key) as
-      { value: string } | undefined;
-    return row?.value ?? null;
-  } catch {
-    return null;
-  }
-}
+/**
+ * The Phase 3 worker heartbeats into `worker_locks` (see `@/lib/worker`): one
+ * singleton row rewritten every tick. The threshold matches `HEARTBEAT_TTL_MS`
+ * there — the same cutoff the engine uses to decide a lock holder is gone — so
+ * the health endpoint and the queue never disagree about liveness.
+ */
+const WORKER_HEARTBEAT_TTL_MS = 30_000;
 
 export function countMigrations(): number {
   try {
@@ -61,11 +59,20 @@ export function countMigrations(): number {
 }
 
 export function readWorkerStatus(): WorkerStatus {
-  const heartbeat = readMeta("worker:heartbeat");
+  let heartbeat: string | null = null;
+  try {
+    const row = getSqlite()
+      .prepare("SELECT heartbeat_at FROM worker_locks WHERE id = 'default'")
+      .get() as { heartbeat_at: string } | undefined;
+    heartbeat = row?.heartbeat_at ?? null;
+  } catch {
+    // Table does not exist yet: migrations have not been applied.
+    heartbeat = null;
+  }
   if (!heartbeat) {
     return {
       state: "not_installed",
-      message: "Background worker is introduced in Phase 3; no heartbeat table yet.",
+      message: "No worker has claimed the lock yet; start one with `npm run worker`.",
       heartbeatAgeSeconds: null,
     };
   }
@@ -80,7 +87,7 @@ export function readWorkerStatus(): WorkerStatus {
   }
 
   const ageSeconds = Math.max(0, Math.round((Date.now() - at) / 1000));
-  return ageSeconds <= 90
+  return ageSeconds * 1000 <= WORKER_HEARTBEAT_TTL_MS
     ? { state: "online", message: "Worker heartbeat is fresh.", heartbeatAgeSeconds: ageSeconds }
     : {
         state: "stale",

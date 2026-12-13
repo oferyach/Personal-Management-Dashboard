@@ -81,9 +81,9 @@ function requireTaskId(raw: unknown): string {
  * timezone is applied here; the service layer only accepts an ISO instant.
  */
 function dueAtOf(ctx: ActionContext, formData: FormData): { dueAt: string | null | undefined } {
-  // The picker submits five selects, so "was the field sent" is asked of the parts and
-  // not of one string. An empty submission still means "no due date", which is how a
-  // reader clears one; an absent field means "not part of this patch".
+  // "Was the field sent" is asked of the single `due` field and the legacy composite
+  // parts alike. An empty submission still means "no due date", which is how a reader
+  // clears one; an absent field means "not part of this patch".
   if (!formData.has("due__day") && !formData.has("due")) return { dueAt: undefined };
   const iso = readDateTimeField(formData, "due", readPreferences(ctx.user.id).timezone);
   if (iso === undefined) return { dueAt: undefined };

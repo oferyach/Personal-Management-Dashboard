@@ -52,6 +52,8 @@ export async function POST(request: Request): Promise<Response> {
       category: body.category,
       color: body.color,
       location: body.location,
+      reminderMinutes: body.reminderMinutes,
+      reminderDisabled: body.reminderDisabled,
       ownerUserId: body.ownerUserId,
     });
     return Response.json({ data: created }, { status: 201 });

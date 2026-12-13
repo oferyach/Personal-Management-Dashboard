@@ -141,6 +141,7 @@ export async function createEventAction(formData: FormData): Promise<never> {
       color: parsed.data.color,
       location: parsed.data.location,
       reminderMinutes: parsed.data.reminderMinutes,
+      reminderDisabled: parsed.data.reminderDisabled,
     });
 
     return { done: "eventCreated" };
@@ -210,6 +211,7 @@ export async function updateEventAction(formData: FormData): Promise<never> {
       color: parsed.data.color,
       location: parsed.data.location,
       reminderMinutes: parsed.data.reminderMinutes,
+      reminderDisabled: parsed.data.reminderDisabled,
     });
 
     return { done: "eventUpdated" };

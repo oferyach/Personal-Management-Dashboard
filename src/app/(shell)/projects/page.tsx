@@ -5,7 +5,7 @@ import type { Dictionary } from "@/i18n/dictionaries/types";
 import { AuthorizationError } from "@/lib/rbac";
 import { listDirectory, type DirectoryUser } from "@/lib/rbac";
 import { readPreferences } from "@/lib/preferences";
-import { formatInstant } from "@/lib/dateFormat";
+import { formatDate, formatInstant } from "@/lib/dateFormat";
 import { ProductivityError } from "@/lib/productivity";
 import { requirePageUser } from "@/lib/requestAuth";
 import {
@@ -46,19 +46,13 @@ import {
 /** Rows per page. The service clamps whatever it is given; this is the console's own choice. */
 const PAGE_SIZE = 10;
 
-/** Display an ISO instant in the reader's locale; the code stays machine-shaped. */
-
-/** Start and target read as dates, not instants; both are stored UTC. */
-function formatDay(iso: string | null, locale: string, timeZone: string): string {
-  if (iso === null) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(locale, {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    timeZone,
-  });
+/**
+ * Start and target read as dates, not instants; both are stored UTC. Rendered
+ * DD/MM/YYYY in the reader's zone — the same order as every other date in the app
+ * (`dateFormat.ts`), not a locale-dependent month abbreviation that can swap day and month.
+ */
+function formatDay(iso: string | null, timeZone: string): string {
+  return formatDate(iso, timeZone);
 }
 
 /** Convert a stored UTC instant into the reader's `datetime-local` wall time. */
@@ -261,7 +255,6 @@ function ConsoleView({ dict, view }: { dict: Dictionary; view: ProjectConsoleVie
                 rows={view.rows}
                 stats={view.stats}
                 labels={t}
-                locale={view.locale}
                 timeZone={view.timeZone}
               />
             )}
@@ -401,13 +394,11 @@ function ProjectTable({
   rows,
   stats,
   labels,
-  locale,
   timeZone,
 }: {
   rows: ProjectRecord[];
   stats: ProjectStats[];
   labels: ProjectCopy;
-  locale: string;
   timeZone: string;
 }) {
   return (
@@ -453,7 +444,7 @@ function ProjectTable({
             <div className="border-border mt-4 flex items-center justify-between gap-3 border-t pt-3 text-sm">
               <span className="text-muted-foreground">
                 {labels.createTarget}:{" "}
-                {row.targetAt ? formatDay(row.targetAt, locale, timeZone) : labels.unsetDate}
+                {row.targetAt ? formatDay(row.targetAt, timeZone) : labels.unsetDate}
               </span>
               <a
                 className="text-accent font-semibold hover:underline"
@@ -527,15 +518,11 @@ function ProjectDetail({ dict, view }: { dict: ProjectCopy; view: ProjectConsole
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
           <ProjectMeta
             label={dict.createStart}
-            value={
-              row.startAt ? formatDay(row.startAt, view.locale, view.timeZone) : dict.unsetDate
-            }
+            value={row.startAt ? formatDay(row.startAt, view.timeZone) : dict.unsetDate}
           />
           <ProjectMeta
             label={dict.createTarget}
-            value={
-              row.targetAt ? formatDay(row.targetAt, view.locale, view.timeZone) : dict.unsetDate
-            }
+            value={row.targetAt ? formatDay(row.targetAt, view.timeZone) : dict.unsetDate}
           />
           <ProjectMeta
             label={dict.nextDeadline}

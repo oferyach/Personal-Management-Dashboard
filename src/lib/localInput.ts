@@ -68,11 +68,11 @@ function isRealDate(text: string): boolean {
 /**
  * Reads one date-and-time field from a submitted form.
  *
- * Two shapes are accepted. The new one is the pair of selects `DateTimeField` renders —
- * `${name}__day`, `__month`, `__year` plus `__hour` and `__minute` — which is re-assembled
- * here into the same `YYYY-MM-DDTHH:mm` wall clock a `datetime-local` input would have
- * sent, and then handed to the same parser above. Accepting both means an action can be
- * migrated one form at a time instead of all at once.
+ * Two shapes are accepted. The single `${name}` field is what the `datetime-local` popup
+ * `DateTimeField` renders submits now. The older composite shape — `${name}__day`,
+ * `__month`, `__year` plus `__hour` and `__minute` — is re-assembled here into the same
+ * `YYYY-MM-DDTHH:mm` wall clock and handed to the parser above, so a submission from a
+ * form that still used the selects reads unchanged.
  *
  * Returns `undefined` when the field was not part of the form at all, so a partial patch
  * cannot clear a value the caller never mentioned. An incomplete or unparseable
@@ -123,7 +123,7 @@ export function readDateTimeField(
 /**
  * Rewrites `DD/MM/YYYY HH:mm` into the `YYYY-MM-DDTHH:mm` the parser above reads.
  *
- * The task grid is one row of a dense table, and five selects do not fit in a 62-pixel
+ * The task grid is one row of a dense table, and a popup control does not fit in a 62-pixel
  * cell, so that form keeps a single text field — which is only unambiguous if the order
  * is stated and never inherited from a browser locale. `DD/MM/YYYY` is the order used
  * everywhere else in the interface, so a reader who can read the column can read this.

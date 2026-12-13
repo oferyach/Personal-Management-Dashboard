@@ -30,6 +30,13 @@ const prose = z.string().max(4000);
  * Bounded here as well as in the service and the CHECK constraint, because a
  * request body is the one input that arrives from outside the application and
  * should be rejected with a 400 rather than a constraint violation.
+ *
+ * `null` is a value, not an absence: it stores NULL in `reminder_minutes`, which
+ * means "follow the account's default offsets". Every schema below therefore
+ * declares the field `.nullable()`, because `z.coerce.number()` would otherwise
+ * coerce `null` to `0` — "remind at the start time" — quietly changing the
+ * meaning of the form's "use my default" selection. An absent key, by contrast,
+ * means "leave whatever is stored alone" on an update.
  */
 const reminderOffset = z.coerce.number().int().min(0).max(10080);
 
@@ -50,7 +57,11 @@ export const createEventBody = z
     category: prose.optional(),
     color: bounded.optional(),
     location: prose.optional(),
-    reminderMinutes: reminderOffset.optional(),
+    // The form's single reminder control submits the pair — offset plus mute flag —
+    // so both keys must be declared or `.strict()` rejects the UI's own submissions.
+    // See `parseReminderSelection`. `null` stays `null` (see `reminderOffset`).
+    reminderMinutes: reminderOffset.nullable().optional(),
+    reminderDisabled: z.boolean().optional(),
     ownerUserId: bounded.optional(),
   })
   .strict();
@@ -73,7 +84,10 @@ export const updateEventBody = z
     category: prose.optional(),
     color: bounded.optional(),
     location: prose.optional(),
+    // The same pair the create schema declares; on an update an absent key means
+    // "leave the stored reminder alone", `null` means "follow the account default".
     reminderMinutes: reminderOffset.nullable().optional(),
+    reminderDisabled: z.boolean().optional(),
   })
   .strict()
   .refine((body) => Object.keys(body).length > 1);

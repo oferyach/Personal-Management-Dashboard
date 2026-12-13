@@ -74,11 +74,11 @@ describe("GET /api/v1/health", () => {
     const setHeartbeat = (value: string) =>
       sqlite
         .prepare(
-          "INSERT INTO system_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+          "INSERT INTO worker_locks (id, worker_id, heartbeat_at, started_at, pid) VALUES ('default', 'test-worker', ?, ?, ?) ON CONFLICT(id) DO UPDATE SET heartbeat_at = excluded.heartbeat_at",
         )
-        .run("worker:heartbeat", value, new Date().toISOString());
+        .run(value, new Date().toISOString(), 4242);
     const clearHeartbeat = () =>
-      sqlite.prepare("DELETE FROM system_meta WHERE key = 'worker:heartbeat'").run();
+      sqlite.prepare("DELETE FROM worker_locks WHERE id = 'default'").run();
 
     try {
       setHeartbeat(new Date().toISOString());
@@ -126,12 +126,12 @@ describe("GET /health (container liveness alias)", () => {
     const sqlite = getSqlite();
     sqlite
       .prepare(
-        "INSERT INTO system_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        "INSERT INTO worker_locks (id, worker_id, heartbeat_at, started_at, pid) VALUES ('default', 'test-worker', ?, ?, ?) ON CONFLICT(id) DO UPDATE SET heartbeat_at = excluded.heartbeat_at",
       )
       .run(
-        "worker:heartbeat",
         new Date(Date.now() - 30 * 60 * 1000).toISOString(),
         new Date().toISOString(),
+        4242,
       );
 
     try {
@@ -139,7 +139,7 @@ describe("GET /health (container liveness alias)", () => {
       expect(response.status).toBe(503);
       expect(((await response.json()) as { status: string }).status).toBe("degraded");
     } finally {
-      sqlite.prepare("DELETE FROM system_meta WHERE key = 'worker:heartbeat'").run();
+      sqlite.prepare("DELETE FROM worker_locks WHERE id = 'default'").run();
     }
 
     expect((await LIVENESS_GET()).status).toBe(200);

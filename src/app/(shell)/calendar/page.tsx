@@ -377,116 +377,116 @@ export default async function CalendarPage({
         </SectionCard>
       )}
 
-      {/* Legacy event list (shown when no events in current view window) */}
-      {events.length > 0 && (
-        <SectionCard title={typeof t.agendaTitle === "string" ? t.agendaTitle : dict.nav.calendar}>
-          {error ? (
-            <p className="text-danger text-sm" role="alert">
-              {error}
-            </p>
-          ) : events.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              {typeof t.agendaEmpty === "string" ? t.agendaEmpty : "No events in this period."}
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table
-                className="w-full min-w-175 text-sm"
-                aria-label={dict.calendar.agendaTitle as string}
-              >
-                <thead className="text-muted-foreground">
-                  <tr>
-                    <th className="py-2 pr-4 text-start">
-                      {typeof t.agendaTime === "string" ? t.agendaTime : "Time"}
-                    </th>
-                    <th className="py-2 pr-4 text-start">
-                      {typeof t.formTitleLabel === "string" ? t.formTitleLabel : "Title"}
-                    </th>
-                    <th className="hidden py-2 pr-4 text-start sm:table-cell">
-                      {typeof t.formStatusLabel === "string" ? t.formStatusLabel : "Status"}
-                    </th>
-                    <th className="hidden py-2 pr-4 text-start md:table-cell">
-                      {typeof t.formLocationLabel === "string" ? t.formLocationLabel : "Location"}
-                    </th>
-                    <th className="py-2 text-end" colSpan={3} aria-label="Actions">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {events.map((evt) => (
-                    <tr key={evt.id} className="border-border hover:bg-accent/5 border-t">
-                      <td className="py-3 pr-4">
-                        <div className="ltr-island font-mono text-xs" dir="ltr">
-                          {evt.isAllDay
-                            ? formatDate(evt.startAt, timeZone)
-                            : formatInstant(evt.startAt, timeZone)}
-                        </div>
-                        {evt.isAllDay ? (
-                          <span className="text-muted-foreground text-xs">
-                            {typeof t.agendaAllDay === "string" ? t.agendaAllDay : "All day"}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground ltr-island text-xs" dir="ltr">
-                            → {formatInstant(evt.endAt, timeZone)}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 pr-4">
-                        <div className="font-medium">{evt.title}</div>
-                        {evt.category && (
-                          <span className="text-muted-foreground text-xs">{evt.category}</span>
-                        )}
-                      </td>
-                      <td className="hidden py-3 pr-4 sm:table-cell">
+      {/* Agenda for the current view window: the events in the window, or an
+          empty-state note when the window holds nothing. Always rendered so the
+          empty window says so instead of showing a bare grid. */}
+      <SectionCard title={typeof t.agendaTitle === "string" ? t.agendaTitle : dict.nav.calendar}>
+        {error ? (
+          <p className="text-danger text-sm" role="alert">
+            {error}
+          </p>
+        ) : events.length === 0 ? (
+          <p className="text-muted-foreground text-sm" data-testid="calendar-empty">
+            {typeof t.agendaEmpty === "string" ? t.agendaEmpty : "No events in this period."}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            {/* No min-width: a hard min-width larger than the viewport expands the
+                  mobile layout viewport (the whole page shifts and the month grid
+                  becomes unclickable). Cells wrap instead — see tests/e2e/calendar.spec.ts. */}
+            <table className="w-full text-sm" aria-label={dict.calendar.agendaTitle as string}>
+              <thead className="text-muted-foreground">
+                <tr>
+                  <th className="py-2 pr-4 text-start">
+                    {typeof t.agendaTime === "string" ? t.agendaTime : "Time"}
+                  </th>
+                  <th className="py-2 pr-4 text-start">
+                    {typeof t.formTitleLabel === "string" ? t.formTitleLabel : "Title"}
+                  </th>
+                  <th className="hidden py-2 pr-4 text-start sm:table-cell">
+                    {typeof t.formStatusLabel === "string" ? t.formStatusLabel : "Status"}
+                  </th>
+                  <th className="hidden py-2 pr-4 text-start md:table-cell">
+                    {typeof t.formLocationLabel === "string" ? t.formLocationLabel : "Location"}
+                  </th>
+                  <th className="py-2 text-end" colSpan={3} aria-label="Actions">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {events.map((evt) => (
+                  <tr key={evt.id} className="border-border hover:bg-accent/5 border-t">
+                    <td className="py-3 pr-4">
+                      <div className="ltr-island font-mono text-xs" dir="ltr">
+                        {evt.isAllDay
+                          ? formatDate(evt.startAt, timeZone)
+                          : formatInstant(evt.startAt, timeZone)}
+                      </div>
+                      {evt.isAllDay ? (
                         <span className="text-muted-foreground text-xs">
-                          {reminderStatusLabel(
-                            {
-                              reminderMinutes: evt.reminderMinutes,
-                              reminderDisabled: evt.reminderDisabled,
-                            },
-                            dict.tasks,
-                          )}
+                          {typeof t.agendaAllDay === "string" ? t.agendaAllDay : "All day"}
                         </span>
-                      </td>
-                      <td className="hidden py-3 pr-4 sm:table-cell">
-                        <span className={`text-xs font-medium ${statusColor(evt.status)}`}>
-                          {statusLabel(evt.status, dict)}
+                      ) : (
+                        <span className="text-muted-foreground ltr-island text-xs" dir="ltr">
+                          → {formatInstant(evt.endAt, timeZone)}
                         </span>
-                      </td>
-                      <td className="hidden py-3 pr-4 md:table-cell">
-                        {evt.location ? (
-                          <span className="text-muted-foreground text-xs">{evt.location}</span>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">—</span>
+                      )}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <div className="font-medium">{evt.title}</div>
+                      {evt.category && (
+                        <span className="text-muted-foreground text-xs">{evt.category}</span>
+                      )}
+                    </td>
+                    <td className="hidden py-3 pr-4 sm:table-cell">
+                      <span className="text-muted-foreground text-xs">
+                        {reminderStatusLabel(
+                          {
+                            reminderMinutes: evt.reminderMinutes,
+                            reminderDisabled: evt.reminderDisabled,
+                          },
+                          dict.tasks,
                         )}
-                      </td>
-                      <td className="py-3 text-end">
-                        <div className="inline-flex gap-2">
-                          <a
-                            href={`/calendar?edit=${evt.id}`}
-                            className="text-accent text-xs hover:underline"
-                            aria-label={`${typeof t.detailEdit === "string" ? t.detailEdit : "Edit"} ${evt.title}`}
-                          >
-                            {typeof t.detailEdit === "string" ? t.detailEdit : "Edit"}
-                          </a>
-                          <a
-                            href={`/calendar?delete=${evt.id}`}
-                            className="text-danger text-xs hover:underline"
-                            aria-label={`${typeof t.deleteButton === "string" ? t.deleteButton : "Delete"} ${evt.title}`}
-                          >
-                            {typeof t.deleteButton === "string" ? t.deleteButton : "Delete"}
-                          </a>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </SectionCard>
-      )}
+                      </span>
+                    </td>
+                    <td className="hidden py-3 pr-4 sm:table-cell">
+                      <span className={`text-xs font-medium ${statusColor(evt.status)}`}>
+                        {statusLabel(evt.status, dict)}
+                      </span>
+                    </td>
+                    <td className="hidden py-3 pr-4 md:table-cell">
+                      {evt.location ? (
+                        <span className="text-muted-foreground text-xs">{evt.location}</span>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">—</span>
+                      )}
+                    </td>
+                    <td className="py-3 text-end">
+                      <div className="inline-flex gap-2">
+                        <a
+                          href={`/calendar?edit=${evt.id}`}
+                          className="text-accent text-xs hover:underline"
+                          aria-label={`${typeof t.detailEdit === "string" ? t.detailEdit : "Edit"} ${evt.title}`}
+                        >
+                          {typeof t.detailEdit === "string" ? t.detailEdit : "Edit"}
+                        </a>
+                        <a
+                          href={`/calendar?delete=${evt.id}`}
+                          className="text-danger text-xs hover:underline"
+                          aria-label={`${typeof t.deleteButton === "string" ? t.deleteButton : "Delete"} ${evt.title}`}
+                        >
+                          {typeof t.deleteButton === "string" ? t.deleteButton : "Delete"}
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionCard>
     </>
   );
 }

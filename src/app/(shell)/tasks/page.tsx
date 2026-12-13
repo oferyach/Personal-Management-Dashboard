@@ -42,7 +42,7 @@ import {
   reminderStatusLabel,
   selectedReminderValue,
 } from "@/lib/reminderOptions";
-import { formatInstant, toLocalInputValue } from "@/lib/dateFormat";
+import { formatInstant, formatWallText } from "@/lib/dateFormat";
 
 export const dynamic = "force-dynamic";
 
@@ -236,7 +236,8 @@ export default async function TasksPage({
               priorityOptions: priorityOptions(t),
               projectId: row.projectId ?? "",
               projectOptions: projectOptions(projects, t),
-              due: toLocalInputValue(row.dueAt, timeZone),
+              due: formatWallText(row.dueAt, timeZone),
+              dueISO: row.dueAt ?? "",
               dueDisplay: row.dueAt ? formatInstant(row.dueAt, timeZone) : t.dueUnset,
               progress: progressInputValue(row),
               updatedLabel: formatInstant(row.updatedAt, timeZone),
