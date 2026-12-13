@@ -6,11 +6,12 @@ import { composeLocalInput, wallParts } from "@/lib/dateFormat";
 /**
  * Reading the datetime picker back.
  *
- * `DateTimeField` renders a single `datetime-local` control, so the picker submits one
- * `YYYY-MM-DDTHH:MM` wall clock in the reader's zone. The server still accepts the legacy
- * five-part shape (`start__day` … `start__minute`) the old picker sent, and these tests
- * cover both seams: each shape must re-assemble into the same wall clock, and a
- * half-filled or absent field must not be padded into an arbitrary moment.
+ * `DateTimeField` renders a single `DD/MM/YYYY HH:mm` text stamp, so the picker submits
+ * that wall clock in the reader's zone. The server still accepts the `YYYY-MM-DDTHH:MM`
+ * shape a native control would have sent and the legacy five-part shape
+ * (`start__day` … `start__minute`) the old picker sent, and these tests cover every
+ * seam: each shape must re-assemble into the same wall clock, and a half-filled or
+ * absent field must not be padded into an arbitrary moment.
  */
 const TZ = "Asia/Jerusalem";
 

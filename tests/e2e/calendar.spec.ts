@@ -45,9 +45,8 @@ async function openQuickAdd(page: import("@playwright/test").Page): Promise<void
 }
 
 /**
- * Reads the form's two datetime fields back out of their `datetime-local`
- * inputs. `DateTimeField` renders one control per field whose value is already
- * the padded `YYYY-MM-DDTHH:MM` wall clock the form submits, so the test can
+ * Reads the form's two datetime fields back out of their text stamps.
+ * `DateTimeField` renders one `DD/MM/YYYY HH:mm` input per field, so the test can
  * shift whole days without re-deriving local clocks.
  */
 async function readPrefill(page: import("@playwright/test").Page) {
@@ -62,19 +61,19 @@ async function readPrefill(page: import("@playwright/test").Page) {
 }
 
 /**
- * Pushes a `YYYY-MM-DDTHH:MM` wall clock by whole days. The arithmetic happens
+ * Pushes a `DD/MM/YYYY HH:mm` wall clock by whole days. The arithmetic happens
  * in wall space (a UTC Date as a scratch pad), so no offset conversion can move
- * the clock the selects will submit - they hold wall values, not instants.
+ * the clock the field will submit - it holds a wall value, not an instant.
  */
 function shiftDays(wall: string, days: number): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(wall);
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{2})$/.exec(wall);
   if (m === null) throw new Error(`not a wall clock: "${wall}"`);
   const moved = new Date(
-    Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])),
+    Date.UTC(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4]), Number(m[5])),
   );
   moved.setUTCDate(moved.getUTCDate() + days);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${moved.getUTCFullYear()}-${pad(moved.getUTCMonth() + 1)}-${pad(moved.getUTCDate())}T${pad(moved.getUTCHours())}:${pad(moved.getUTCMinutes())}`;
+  return `${pad(moved.getUTCDate())}/${pad(moved.getUTCMonth() + 1)}/${moved.getUTCFullYear()} ${pad(moved.getUTCHours())}:${pad(moved.getUTCMinutes())}`;
 }
 
 /**
@@ -215,11 +214,11 @@ test.describe("calendar visible form flow", () => {
     await openQuickAdd(page);
 
     // The form itself sits in the RTL flow, but the datetime stamp is
-    // direction-neutral, so the `datetime-local` control keeps its own
-    // `dir="ltr"` (one input, not five selects in a wrapper) and the submit
-    // button remains reachable.
-    const startField = page.locator('input[type="datetime-local"][name="start"]');
-    const endField = page.locator('input[type="datetime-local"][name="end"]');
+    // direction-neutral, so the picker's text input keeps its own `dir="ltr"`
+    // (one input, not five selects in a wrapper) and the submit button
+    // remains reachable.
+    const startField = page.locator('input[name="start"]');
+    const endField = page.locator('input[name="end"]');
     await expect(startField).toBeVisible();
     await expect(endField).toBeVisible();
     await expect(startField).toHaveAttribute("dir", "ltr");
@@ -241,6 +240,33 @@ test.describe("calendar visible form flow", () => {
     });
   });
 
+  test("the date and time picker is 24-hour and never shows AM/PM", async ({ page }) => {
+    // The native control was replaced precisely because its popup follows the
+    // browser's language and renders AM/PM. This pins the replacement's
+    // contract: the field is a DD/MM/YYYY HH:mm stamp, and the popup it opens
+    // is drawn 24-hour - a labelled time row and no meridiem marker anywhere.
+    await signIn(page, OBSERVER_EMAIL, OBSERVER_PASSWORD);
+    await page.goto("/calendar");
+    await openQuickAdd(page);
+
+    // The field holds the locale-neutral stamp: slashes and a colon, and no
+    // meridiem marker - not the reordered or AM/PM value a 12-hour locale's
+    // native control produced.
+    const startValue = await page.locator('input[name="start"]').inputValue();
+    expect(startValue).toContain("/");
+    expect(startValue).toContain(":");
+    expect(startValue).not.toContain("AM");
+    expect(startValue).not.toContain("PM");
+
+    // Open the picker and prove it is 24-hour.
+    await page.locator('button[aria-label="Open date and time picker"]').first().click();
+    const dialog = page.locator('[role="dialog"]').first();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Time (24h)");
+    await expect(dialog).not.toContainText("AM");
+    await expect(dialog).not.toContainText("PM");
+  });
+
   test("visible create flow works at mobile viewport widths", async ({ page }) => {
     // Viewport projects only; the form flow is the month grid's, with the same
     // control set as at desktop width.
@@ -253,9 +279,9 @@ test.describe("calendar visible form flow", () => {
     await page.goto("/calendar?view=month");
     await openQuickAdd(page);
 
-    // The single `datetime-local` input is the first control the reader touches
+    // The single datetime text input is the first control the reader touches
     // at this width, and being in the viewport is what the old assertion checked.
-    await expect(page.locator('input[type="datetime-local"][name="start"]')).toBeInViewport();
+    await expect(page.locator('input[name="start"]')).toBeInViewport();
 
     // As everywhere else, the prefill's 09:00 is in the past for most of the
     // day, so both fields move a day forward before submitting.

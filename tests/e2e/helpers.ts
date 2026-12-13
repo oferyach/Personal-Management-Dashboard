@@ -27,8 +27,8 @@ export const E2E_DB_PATH = `./data/e2e-${process.env.E2E_PORT ?? 4100}.db`;
 /**
  * Fills the one form that offers every name in `fields` as a (non-hidden) control
  * and asks for nothing beyond them - its own required controls must all be names in
- * `fields`. A datetime field is a single `datetime-local` control named `start` or
- * `end`, so passing it a `YYYY-MM-DDTHH:MM` wall clock fills it directly. Tags that
+ * `fields`. A datetime field is a single `DD/MM/YYYY HH:mm` text input named `start`
+ * or `end`, so passing it that wall clock fills it directly. Tags that
  * form, then clicks that form's own submit button. Throws when the screen is
  * ambiguous - two forms matching would leave a test to guess, which is a UI bug, not
  * something tests should paper over. Optional controls (a Quick Add field with a
