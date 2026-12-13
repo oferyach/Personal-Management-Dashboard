@@ -34,6 +34,8 @@ export type TaskGridRow = {
   projectOptions: TaskGridOption[];
   /** `DD/MM/YYYY HH:mm` in the reader's zone, never a date-only string. */
   due: string;
+  /** Raw UTC instant behind `due`; the column sorts on this, empty string when no due date. */
+  dueISO: string;
   /** Localized human-readable value used as the input tooltip. */
   dueDisplay: string;
   progress: string;
@@ -231,9 +233,9 @@ function choiceCell(label: string, pick: "status" | "priority" | "projectId") {
 
 /**
  * The row's calendar popover: a small month grid toggled by the cell's button.
- * Picking a day writes `YYYY-MM-DD` into the controlled input while keeping the
- * input's existing time-of-day, so the server action still receives a
- * `datetime-local` value it validates.
+ * Picking a day writes that day into the controlled input as `DD/MM/YYYY`, keeping the
+ * input's existing `HH:mm`, so the field always holds the `DD/MM/YYYY HH:mm` wall text
+ * `wallTextToIsoShape` parses back on the server.
  */
 function DuePopover({
   cursor,
@@ -294,15 +296,23 @@ function dueCell(label: string, calendarLabel: string) {
   return function DueCell({ data }: CustomCellRendererProps<TaskGridRow>) {
     const [open, setOpen] = useState(false);
     const [value, setValue] = useState(data?.due ?? "");
-    const [cursor, setCursor] = useState(() => new Date(data?.due || new Date()));
+    const [cursor, setCursor] = useState(() => {
+      // `data.due` is `DD/MM/YYYY HH:mm` (or empty), a shape `new Date` cannot be trusted
+      // to parse, so the parts are read explicitly. Empty means "no due date yet": open the
+      // popover on the current month.
+      const matched = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/.exec(data?.due ?? "");
+      if (!matched) return new Date();
+      const [, day = "", month = "", year = "", hour = "", minute = ""] = matched;
+      return new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+    });
     if (!data) return null;
     const monthLabel = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`;
     const pick = (day: number) => {
       // Keep the input's time-of-day; only the date part changes.
-      const time = value.slice(11, 16); // `HH:mm` tail of datetime-local.
-      setValue(
-        `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}T${time || "00:00"}`,
-      );
+      const time = /(\d{2}:\d{2})$/.exec(value)?.[1] ?? ""; // trailing `HH:mm`, if any.
+      const dd = String(day).padStart(2, "0");
+      const mm = String(cursor.getMonth() + 1).padStart(2, "0");
+      setValue(`${dd}/${mm}/${cursor.getFullYear()} ${time || "00:00"}`);
       setOpen(false);
     };
     return (
@@ -311,10 +321,12 @@ function dueCell(label: string, calendarLabel: string) {
           {label}
         </label>
         {/*
-          A text field rather than the five selects `DateTimeField` renders: this cell is
-          one row of a dense grid and cannot hold them. It is 24-hour because the format is
-          `DD/MM/YYYY HH:mm`, which no browser locale reorders and no clock system converts.
-          The same instant is shown as a title, so the reader can check before saving.
+          A text field rather than the popup `DateTimeField` renders: this cell is
+          one row of a dense grid and cannot hold it. The value is `DD/MM/YYYY HH:mm`,
+          which no browser locale reorders and no clock system converts, and which
+          `wallTextToIsoShape` parses straight back. An empty field reads as `None`, so a
+          task without a due date never shows a bare or default date. The same instant is
+          shown as a title, so the reader can check before saving.
         */}
         <input
           className="task-cell-control ltr-island hover:border-border hover:bg-background focus:border-accent focus:bg-background w-full min-w-0 cursor-text rounded-md border border-transparent bg-transparent px-2 py-1.5 text-inherit transition-colors"
@@ -324,7 +336,7 @@ function dueCell(label: string, calendarLabel: string) {
           type="text"
           inputMode="numeric"
           dir="ltr"
-          placeholder="DD/MM/YYYY HH:mm"
+          placeholder="None"
           value={value}
           title={data.dueDisplay}
           aria-label={label}
@@ -479,7 +491,7 @@ export function TaskGrid({ rows, labels }: { rows: TaskGridRow[]; labels: TaskGr
       flex: 1,
     }),
     column({
-      field: "due",
+      field: "dueISO",
       headerName: labels.colDue,
       cellRenderer: dueCell(labels.colDue, labels.rowCalendar),
       minWidth: 246,

@@ -192,7 +192,8 @@ export default async function ActivityPage({
               <p className="text-muted-foreground text-sm">{t.empty}</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-175 text-sm">
+                {/* No min-width: it expands the mobile layout viewport (same fix as the calendar agenda). */}
+                <table className="w-full text-sm">
                   <thead className="text-muted-foreground text-left">
                     <tr>
                       <th className="text-start">{t.columns.time}</th>

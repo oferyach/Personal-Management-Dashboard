@@ -80,6 +80,21 @@ export function formatInstant(iso: string | Date | null | undefined, timeZone?: 
 }
 
 /**
+ * `14/12/2026 09:05` in the reader's zone — the same date and time as {@link formatInstant},
+ * space-separated instead of comma.
+ *
+ * This is the editable format of the task grid's due cell, a dense table where the popup
+ * `DateTimeField` renders does not fit. It is deliberately the exact shape
+ * `wallTextToIsoShape` (localInput.ts) parses back, so what the reader sees in the field is
+ * what the server re-reads: 24-hour, DD/MM/YYYY, in the reader's zone.
+ */
+export function formatWallText(iso: string | Date | null | undefined, timeZone?: Zone): string {
+  const date = formatDate(iso, timeZone);
+  if (date === "") return "";
+  return `${date} ${formatTime(iso, timeZone)}`;
+}
+
+/**
  * The same two renderings for a `Date` that is *already* in the caller's zone.
  *
  * The calendar grid formats in the browser, where the instant has no stored time zone

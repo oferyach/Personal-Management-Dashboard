@@ -4,13 +4,13 @@ import { readDateTimeField } from "@/lib/localInput";
 import { composeLocalInput, wallParts } from "@/lib/dateFormat";
 
 /**
- * Reading the 24-hour picker back.
+ * Reading the datetime picker back.
  *
- * The picker submits five selects rather than one `datetime-local` value, because that
- * control's clock format belongs to the browser and cannot be forced. Everything here is
- * about the seam: the parts must re-assemble into the same wall clock the native control
- * would have sent, in the reader's zone, and a half-filled or absent field must not be
- * padded into an arbitrary moment.
+ * `DateTimeField` renders a single `datetime-local` control, so the picker submits one
+ * `YYYY-MM-DDTHH:MM` wall clock in the reader's zone. The server still accepts the legacy
+ * five-part shape (`start__day` … `start__minute`) the old picker sent, and these tests
+ * cover both seams: each shape must re-assemble into the same wall clock, and a
+ * half-filled or absent field must not be padded into an arbitrary moment.
  */
 const TZ = "Asia/Jerusalem";
 

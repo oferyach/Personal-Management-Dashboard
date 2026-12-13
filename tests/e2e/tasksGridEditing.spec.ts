@@ -50,12 +50,12 @@ test("a changed cell and the row's own Save patch that row", async ({ page }) =>
   const next = `Retitled by the grid spec ${marker}`;
   await title.fill(next);
   await priority.selectOption("urgent");
-  await due.fill("2026-12-18T18:07");
+  await due.fill("18/12/2026 18:07");
   await row.getByRole("button", { name: /Pick a date|בחר תאריך/ }).click();
   await row.getByRole("dialog").getByRole("button", { name: "20", exact: true }).click();
   await expect(title).toHaveValue(next);
   await expect(priority).toHaveValue("urgent");
-  await expect(due).toHaveValue(/^\d{4}-\d{2}-20T18:07$/);
+  await expect(due).toHaveValue(/^20\/\d{2}\/\d{4} 18:07$/);
 
   // One Save, one row: the browser submits exactly this row's current control
   // values and the page comes back with the confirmation for that row.
