@@ -367,7 +367,13 @@ Phase 4B:
   24-hour time row whose hour (00–23) and minute (00–59) are dropdowns, not typing. The stamp is
   server-rendered with its value, so the form still submits without JavaScript. The task **grid**
   keeps one compact field instead — a popup does not fit a 62-pixel cell — reading
-  `DD/MM/YYYY HH:mm`.
+  `DD/MM/YYYY HH:mm`; its 📅 popover carries the same hour/minute dropdowns, and the reminder
+  column is now the choices dropdown the edit form offers, so due and reminder are picked in
+  the row like every other cell. The grid's popover portals to `document.body` and hangs fixed
+  under its button: AG Grid clips everything that leaves a cell, so rendered inside the grid it
+  was cut off — and unclickable — below the row's bottom edge. It also re-measures its button on
+  every scroll or resize and follows it: AG Grid scrolls the focused cell into view right after
+  the calendar click, which would otherwise yank the popover away mid-interaction.
 - **Two traps found while building the picker.** `new Date("2026-12-14T09:00")` reads a
   `datetime-local` string as the _server's_ local time, so a pre-filled form would have come back
   shifted by the server's offset from the reader's; `wallParts` now reads such a string field by

@@ -51,8 +51,15 @@ test("a changed cell and the row's own Save patch that row", async ({ page }) =>
   await title.fill(next);
   await priority.selectOption("urgent");
   await due.fill("18/12/2026 18:07");
-  await row.getByRole("button", { name: /Pick a date|בחר תאריך/ }).click();
-  await row.getByRole("dialog").getByRole("button", { name: "20", exact: true }).click();
+  // The grid scrolls horizontally to reveal the button; revealing it as a
+  // separate step keeps that scroll out of the click, which would otherwise
+  // dispatch at stale coordinates while the grid is still moving.
+  const calendar = row.getByRole("button", { name: /Pick a date|בחר תאריך/ });
+  await calendar.scrollIntoViewIfNeeded();
+  await calendar.click();
+  // The popover portals to `document.body` - the grid clips anything that
+  // leaves a cell - so it is found from the page, not from the row.
+  await page.getByRole("dialog").getByRole("button", { name: "20", exact: true }).click();
   await expect(title).toHaveValue(next);
   await expect(priority).toHaveValue("urgent");
   await expect(due).toHaveValue(/^20\/\d{2}\/\d{4} 18:07$/);
@@ -69,4 +76,65 @@ test("a changed cell and the row's own Save patch that row", async ({ page }) =>
 
   await page.goto("/tasks");
   await expect(row).toBeVisible();
+});
+
+/**
+ * The due time and the reminder are picked in the row, not typed into it: the
+ * popover carries the hour and minute dropdowns the field's own popup offers,
+ * and the reminder column is the same choices dropdown the edit form has. Both
+ * are checked through a Save and a fresh load, because what submits is what
+ * the database must hold.
+ */
+test("the row picks its due time and reminder from dropdowns", async ({ page }) => {
+  const marker = `grid dropdown spec ${(Math.random() * 1e9) | 0}`;
+  const row = page.getByRole("row", { name: new RegExp(marker) });
+
+  await signIn(page, OBSERVER_EMAIL, OBSERVER_PASSWORD);
+  await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+
+  // A row of this run's own, so the assertions below cannot land on a row
+  // another spec wrote. The create form defaults the reminder to "never", which
+  // is what the cell's dropdown must open on.
+  await page.goto("/tasks?create=1");
+  const titleField = page.locator("#title");
+  await titleField.fill(`Task for the dropdown spec ${marker}`);
+  await page
+    .locator('form:has(#title) button[type="submit"]')
+    .scrollIntoViewIfNeeded()
+    .catch(() => {});
+  await page.locator('form:has(#title) button[type="submit"]').click({ force: true });
+  await expect(page.locator('[data-done="taskCreated"]')).toBeVisible();
+
+  await page.goto("/tasks");
+  await row.waitFor({ state: "visible" });
+
+  // The reminder cell is a dropdown now, not a read-only label.
+  const reminder = row.locator('[name="reminderMinutes"]');
+  await expect(reminder).toBeVisible();
+  await expect(reminder).toHaveValue("none");
+  await reminder.selectOption("1440");
+
+  // The due popover carries the time: the dropdowns write the stamp, and a day
+  // pick keeps the time they chose.
+  const due = row.locator('[name="due"]');
+  // Revealed as a separate step so the grid's reveal-scroll cannot race the
+  // click (see the first test's comment).
+  const calendar = row.getByRole("button", { name: /Pick a date|בחר תאריך/ });
+  await calendar.scrollIntoViewIfNeeded();
+  await calendar.click();
+  // Portaled to `document.body`, so the dialog hangs off the page, not the row.
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Hour (24-hour)").selectOption("09");
+  await dialog.getByLabel("Minute").selectOption("30");
+  await dialog.getByRole("button", { name: "20", exact: true }).click();
+  await expect(due).toHaveValue(/^20\/\d{2}\/\d{4} 09:30$/);
+
+  await row.locator('button[type="submit"]').click();
+  await expect(page.locator('[data-done="taskUpdated"]')).toBeVisible();
+
+  // A fresh load shows what the dropdowns chose, in the reader's zone.
+  await page.goto("/tasks");
+  await row.waitFor({ state: "visible" });
+  await expect(row.locator('[name="reminderMinutes"]')).toHaveValue("1440");
+  await expect(row.locator('[name="due"]')).toHaveValue(/^20\/\d{2}\/\d{4} 09:30$/);
 });

@@ -242,6 +242,8 @@ export default async function TasksPage({
               progress: progressInputValue(row),
               updatedLabel: formatInstant(row.updatedAt, timeZone),
               reminderLabel: reminderStatusLabel(row, dict.tasks),
+              reminderValue: selectedReminderValue(row.reminderMinutes, row.reminderDisabled),
+              reminderChoices: reminderOptions(row.reminderMinutes, dict.tasks),
               updatedISO: row.updatedAt,
               taskId: row.id,
             }))}
