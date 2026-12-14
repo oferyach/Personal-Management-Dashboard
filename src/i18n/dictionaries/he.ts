@@ -506,6 +506,8 @@ export const he = {
       subtitle: "זהו דף הכניסה. אין גישה לשאר המערכת בלי חשבון.",
       email: "דוא אלקטרוני",
       password: "סיסמה",
+      showPassword: "הצגת הסיסמה",
+      hidePassword: "הסתרת הסיסמה",
       submit: "כניסה",
       signingIn: "מתחבר…",
       reasons: {

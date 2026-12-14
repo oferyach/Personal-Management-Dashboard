@@ -13,13 +13,61 @@ import { AgGridReact } from "ag-grid-react";
 import type { CustomCellRendererProps } from "ag-grid-react";
 import { AllCommunityModule, themeQuartz } from "ag-grid-community";
 import type { ColDef } from "ag-grid-community";
-import { useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+  type Ref,
+} from "react";
+import { createPortal } from "react-dom";
 
 import { SubmitButton } from "@/components/forms";
 import { updateTaskAction } from "./actions";
 
 const ROW_ACTION_CLASS =
   "rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground";
+
+const pad = (n: number): string => String(n).padStart(2, "0");
+
+/** The 24-hour options the due popover's hour dropdown offers. */
+const HOURS = Array.from({ length: 24 }, (_, i) => pad(i));
+/** The 00-59 options the due popover's minute dropdown offers. */
+const MINUTES = Array.from({ length: 60 }, (_, i) => pad(i));
+
+/**
+ * The field's own `DD/MM/YYYY HH:mm` shape, split into the numbers the popover
+ * edits; null when the field holds something else, or nothing. Day and month
+ * accept one or two digits — the same leniency the stamp's server-side parser
+ * has — so a hand-typed "4/3/2026 9:05" seeds the popover instead of being
+ * ignored by it.
+ */
+function parseStamp(text: string): {
+  day: number;
+  month: number;
+  year: number;
+  hour: number;
+  minute: number;
+} | null {
+  const matched = /^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{2})$/.exec(text.trim());
+  if (matched === null) return null;
+  return {
+    day: Number(matched[1]),
+    month: Number(matched[2]),
+    year: Number(matched[3]),
+    hour: Number(matched[4]),
+    minute: Number(matched[5]),
+  };
+}
+
+/** The time part of a stamp, or the current clock when the field holds no stamp. */
+function timeOf(text: string): { hour: number; minute: number } {
+  const stamp = parseStamp(text);
+  if (stamp !== null) return { hour: stamp.hour, minute: stamp.minute };
+  const now = new Date();
+  return { hour: now.getHours(), minute: now.getMinutes() };
+}
 
 export type TaskGridOption = { value: string; label: string };
 
@@ -46,12 +94,16 @@ export type TaskGridRow = {
   /**
    * What this row's reminder will do, already localised.
    *
-   * Read-only and derived on the server: the three states (muted, following the profile,
-   * a fixed offset) collapse into one line of copy, and the profile behind "my default"
-   * is not per-row data. Sorting happens on this string, which is the same text the
-   * reader sees.
+   * The sort key for the reminder column: the cell shows the dropdown built
+   * from the choices below, and the column still sorts on this one line of
+   * copy, which summarises the three states (muted, following the profile, a
+   * fixed offset) exactly the same way.
    */
   reminderLabel: string;
+  /** The reminder choice the row's dropdown opens on, from the same mapping the edit form uses. */
+  reminderValue: string;
+  /** The reminder choices the row's dropdown offers, already localised. */
+  reminderChoices: TaskGridOption[];
   /** Row id, carried so the server action can be addressed by the client. */
   taskId: string;
 };
@@ -232,21 +284,60 @@ function choiceCell(label: string, pick: "status" | "priority" | "projectId") {
 }
 
 /**
- * The row's calendar popover: a small month grid toggled by the cell's button.
- * Picking a day writes that day into the controlled input as `DD/MM/YYYY`, keeping the
- * input's existing `HH:mm`, so the field always holds the `DD/MM/YYYY HH:mm` wall text
- * `wallTextToIsoShape` parses back on the server.
+ * Where the portaled popover hangs for a button rect: right edge aligned with
+ * the button's right edge, clamped on-screen (the button itself can sit past
+ * the edge of a wide grid), and flipped above the button when there is no
+ * room for it below.
+ */
+function placeAnchor(rect: DOMRect): { top: number; right: number } {
+  const width = 224; // w-56
+  const height = 232; // the popover's approximate rendered height
+  const right = Math.min(
+    Math.max(window.innerWidth - rect.right, 8),
+    window.innerWidth - width - 8,
+  );
+  const top =
+    rect.bottom + 4 + height <= window.innerHeight
+      ? rect.bottom + 4
+      : Math.max(8, rect.top - height - 4);
+  return { top, right };
+}
+
+/**
+ * The row's calendar popover: a small month grid plus a 24-hour time row,
+ * toggled by the cell's button. Picking a day writes that day into the field,
+ * the dropdowns write the hour and minute, and either way the field always
+ * holds the `DD/MM/YYYY HH:mm` wall text `wallTextToIsoShape` parses back on
+ * the server. The time row is the same one the field's own popup offers:
+ * constrained values are picked from dropdowns, never typed.
+ *
+ * The popover renders through a portal, fixed to the viewport: AG Grid clips
+ * everything that leaves a cell, so a popover living inside the grid would be
+ * cut off - and unclickable - by the grid's scroll viewports as soon as it
+ * reached past the row. The portal target is the app shell's `.pmd-theme-root`
+ * rather than `document.body`, because the theme tokens and `color-scheme`
+ * live on that element: portalled to the body, the popover would fall back to
+ * the OS color preference instead of following the in-app theme.
  */
 function DuePopover({
   cursor,
   onCursor,
   onPick,
+  time,
+  onTime,
   monthLabel,
+  style,
+  rootRef,
 }: {
   cursor: Date;
   onCursor: (next: Date) => void;
   onPick: (day: number) => void;
+  time: { hour: number; minute: number };
+  onTime: (next: { hour: number; minute: number }) => void;
   monthLabel: string;
+  style?: CSSProperties;
+  /** The popover's own root, so its controls do not count as an outside click. */
+  rootRef: Ref<HTMLDivElement>;
 }) {
   const daysInMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
   const dayButtons: ReactElement[] = [];
@@ -255,7 +346,7 @@ function DuePopover({
       <button
         key={day}
         type="button"
-        className="hover:bg-muted rounded-md px-1 py-0.5 text-xs"
+        className="hover:bg-muted cursor-pointer rounded-md px-1 py-0.5 text-xs"
         onClick={() => onPick(day)}
       >
         {day}
@@ -264,14 +355,16 @@ function DuePopover({
   }
   return (
     <div
-      className="task-due-popover bg-background absolute top-full right-0 z-10 mt-1 w-56 rounded-lg border p-2 shadow-sm"
+      ref={rootRef}
+      className="task-due-popover bg-background fixed z-50 w-56 rounded-lg border p-2 shadow-sm"
+      style={style}
       role="dialog"
       aria-label={monthLabel}
     >
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          className="hover:bg-muted rounded-md px-1 text-xs"
+          className="hover:bg-muted cursor-pointer rounded-md px-1 text-xs"
           aria-label="Previous month"
           onClick={() => onCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
         >
@@ -280,7 +373,7 @@ function DuePopover({
         <span className="text-xs font-medium">{monthLabel}</span>
         <button
           type="button"
-          className="hover:bg-muted rounded-md px-1 text-xs"
+          className="hover:bg-muted cursor-pointer rounded-md px-1 text-xs"
           aria-label="Next month"
           onClick={() => onCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
         >
@@ -288,6 +381,36 @@ function DuePopover({
         </button>
       </div>
       <div className="mt-2 flex flex-wrap gap-1">{dayButtons}</div>
+      <div className="mt-2 flex items-center justify-between gap-2 border-t pt-2">
+        <span className="text-muted-foreground text-xs">Time (24h)</span>
+        <span className="flex items-center gap-1">
+          <select
+            value={pad(time.hour)}
+            aria-label="Hour (24-hour)"
+            onChange={(event) => onTime({ ...time, hour: Number(event.currentTarget.value) })}
+            className="border-border bg-background w-14 rounded-md border px-1 py-0.5 text-center text-xs"
+          >
+            {HOURS.map((hour) => (
+              <option key={hour} value={hour}>
+                {hour}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs">:</span>
+          <select
+            value={pad(time.minute)}
+            aria-label="Minute"
+            onChange={(event) => onTime({ ...time, minute: Number(event.currentTarget.value) })}
+            className="border-border bg-background w-14 rounded-md border px-1 py-0.5 text-center text-xs"
+          >
+            {MINUTES.map((minute) => (
+              <option key={minute} value={minute}>
+                {minute}
+              </option>
+            ))}
+          </select>
+        </span>
+      </div>
     </div>
   );
 }
@@ -296,27 +419,107 @@ function dueCell(label: string, calendarLabel: string) {
   return function DueCell({ data }: CustomCellRendererProps<TaskGridRow>) {
     const [open, setOpen] = useState(false);
     const [value, setValue] = useState(data?.due ?? "");
+    // The wall clock the time dropdowns edit, kept apart from the typed text so
+    // the dropdowns always show a valid pair. The field itself stays the single
+    // source for what submits.
+    const [time, setTime] = useState(() => timeOf(data?.due ?? ""));
     const [cursor, setCursor] = useState(() => {
       // `data.due` is `DD/MM/YYYY HH:mm` (or empty), a shape `new Date` cannot be trusted
       // to parse, so the parts are read explicitly. Empty means "no due date yet": open the
       // popover on the current month.
-      const matched = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/.exec(data?.due ?? "");
-      if (!matched) return new Date();
-      const [, day = "", month = "", year = "", hour = "", minute = ""] = matched;
-      return new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute));
+      const stamp = parseStamp(data?.due ?? "");
+      return stamp === null ? new Date() : new Date(stamp.year, stamp.month - 1, stamp.day);
     });
+    const buttonRef = useRef<HTMLButtonElement>(null);
+    // The cell wrapper and the portaled popover both count as inside, so the
+    // controls there do not dismiss the popover as an outside click.
+    const cellRef = useRef<HTMLDivElement>(null);
+    const popoverRef = useRef<HTMLDivElement>(null);
+    // Where the portaled popover hangs, in viewport coordinates, measured from
+    // the button when it opens.
+    const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
+    // The popover is fixed to the viewport while the grid scrolls underneath
+    // it - and AG Grid scrolls the row's own cell into view right after the
+    // calendar button is clicked - so every scroll or resize re-measures the
+    // button and moves the popover along with it, instead of stranding it
+    // over the wrong row or closing it under the user's finger. Capture
+    // phase: scroll does not bubble, and the grid scrolls inner viewports of
+    // its own.
+    useEffect(() => {
+      if (!open) return;
+      const reposition = () => {
+        const rect = buttonRef.current?.getBoundingClientRect();
+        if (rect !== undefined) setAnchor(placeAnchor(rect));
+      };
+      window.addEventListener("scroll", reposition, true);
+      window.addEventListener("resize", reposition);
+      return () => {
+        window.removeEventListener("scroll", reposition, true);
+        window.removeEventListener("resize", reposition);
+      };
+    }, [open]);
+    // Escape and a click outside both close the popover, so it can never trap
+    // the reader - the same contract the `DateTimeField` popup keeps. The cell
+    // wrapper and the portaled popover count as inside, so the calendar
+    // button's own mousedown does not close it before its click toggles it.
+    useEffect(() => {
+      if (!open) return;
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setOpen(false);
+      };
+      const onDown = (event: MouseEvent) => {
+        const target = event.target as Node;
+        if (cellRef.current !== null && cellRef.current.contains(target)) return;
+        if (popoverRef.current !== null && popoverRef.current.contains(target)) return;
+        setOpen(false);
+      };
+      document.addEventListener("keydown", onKey);
+      document.addEventListener("mousedown", onDown);
+      return () => {
+        document.removeEventListener("keydown", onKey);
+        document.removeEventListener("mousedown", onDown);
+      };
+    }, [open]);
     if (!data) return null;
-    const monthLabel = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`;
+    const monthLabel = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
+    const toggle = () => {
+      if (!open) {
+        // Re-seed from whatever the field holds now, so a value typed by hand is
+        // what the grid and the dropdowns show, not a stale default.
+        const stamp = parseStamp(value);
+        setCursor(stamp === null ? new Date() : new Date(stamp.year, stamp.month - 1, stamp.day));
+        setTime(timeOf(value));
+        const rect = buttonRef.current?.getBoundingClientRect();
+        if (rect !== undefined) setAnchor(placeAnchor(rect));
+      }
+      setOpen((shown) => !shown);
+    };
     const pick = (day: number) => {
-      // Keep the input's time-of-day; only the date part changes.
-      const time = /(\d{2}:\d{2})$/.exec(value)?.[1] ?? ""; // trailing `HH:mm`, if any.
-      const dd = String(day).padStart(2, "0");
-      const mm = String(cursor.getMonth() + 1).padStart(2, "0");
-      setValue(`${dd}/${mm}/${cursor.getFullYear()} ${time || "00:00"}`);
+      // The date part changes; the time comes from the field when it holds a
+      // stamp (a hand-typed time survives) and from the dropdowns otherwise.
+      const stamp = parseStamp(value);
+      const hour = stamp?.hour ?? time.hour;
+      const minute = stamp?.minute ?? time.minute;
+      const date = `${pad(day)}/${pad(cursor.getMonth() + 1)}/${cursor.getFullYear()}`;
+      setValue(`${date} ${pad(hour)}:${pad(minute)}`);
       setOpen(false);
     };
+    const changeTime = (next: { hour: number; minute: number }) => {
+      setTime(next);
+      // The dropdowns write through the field like every other control: the
+      // stamp's own date survives when there is one, and a field that held
+      // nothing opens on today's date, the way the empty popover opens on the
+      // current month.
+      const stamp = parseStamp(value);
+      const today = new Date();
+      const date =
+        stamp === null
+          ? `${pad(today.getDate())}/${pad(today.getMonth() + 1)}/${today.getFullYear()}`
+          : `${pad(stamp.day)}/${pad(stamp.month)}/${stamp.year}`;
+      setValue(`${date} ${pad(next.hour)}:${pad(next.minute)}`);
+    };
     return (
-      <div className="relative flex w-full items-center gap-1">
+      <div ref={cellRef} className="relative flex w-full items-center gap-1">
         <label className="sr-only" htmlFor={`task-field-${data.id}-due`}>
           {label}
         </label>
@@ -343,18 +546,33 @@ function dueCell(label: string, calendarLabel: string) {
           onChange={(event) => setValue(event.currentTarget.value)}
         />
         <button
+          ref={buttonRef}
           type="button"
-          className="hover:bg-muted inline-flex size-8 shrink-0 items-center justify-center rounded-md border text-sm"
+          className="hover:bg-muted inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border text-sm"
           aria-label={calendarLabel}
           aria-expanded={open}
           title={calendarLabel}
-          onClick={() => setOpen((shown) => !shown)}
+          onClick={toggle}
         >
           <span aria-hidden="true">📅</span>
         </button>
-        {open ? (
-          <DuePopover cursor={cursor} onCursor={setCursor} onPick={pick} monthLabel={monthLabel} />
-        ) : null}
+        {open && anchor
+          ? createPortal(
+              <DuePopover
+                cursor={cursor}
+                onCursor={setCursor}
+                onPick={pick}
+                time={time}
+                onTime={changeTime}
+                monthLabel={monthLabel}
+                style={{ top: anchor.top, right: anchor.right }}
+                rootRef={popoverRef}
+              />,
+              // The theme root carries the theme tokens and `color-scheme`;
+              // the body is only the fallback.
+              document.querySelector<HTMLElement>(".pmd-theme-root") ?? document.body,
+            )
+          : null}
       </div>
     );
   };
@@ -403,10 +621,25 @@ function updatedCell() {
   };
 }
 
-function reminderCell() {
+/**
+ * The reminder cell: the same choices the edit form offers, one dropdown per
+ * row. The three states (muted, following the profile, a fixed offset) are
+ * exactly what `reminderOptions` enumerates, so the cell can never disagree
+ * with the form about what a reminder means.
+ */
+function reminderCell(label: string) {
   return function ReminderCell({ data }: CustomCellRendererProps<TaskGridRow>) {
     if (!data) return null;
-    return <span className="text-muted-foreground text-xs">{data.reminderLabel}</span>;
+    return (
+      <Choice
+        name="reminderMinutes"
+        label={label}
+        form={rowForm(data)}
+        rowKey={data.id}
+        value={data.reminderValue}
+        options={data.reminderChoices}
+      />
+    );
   };
 }
 
@@ -500,7 +733,7 @@ export function TaskGrid({ rows, labels }: { rows: TaskGridRow[]; labels: TaskGr
     column({
       field: "reminderLabel",
       headerName: labels.colReminder,
-      cellRenderer: reminderCell(),
+      cellRenderer: reminderCell(labels.colReminder),
       minWidth: 132,
       maxWidth: 176,
       flex: 0.7,

@@ -65,6 +65,7 @@ uncommitted), with **4E — derived representations** next.
 11. **Phase 4G — asset console UI** (implemented, uncommitted).
 12. **Asset → project links** (implemented, uncommitted).
 13. **Phase 3 — background jobs, reminders and notifications** (implemented, uncommitted).
+14. **Due-date calendar popover — theme and dismissal** (implemented, uncommitted). The tasks-grid popover now portals onto the shell theme root so it follows the in-app theme, and Escape or an outside click closes it, matching the other date popups.
 
 ## Current implementation stage
 
@@ -362,15 +363,23 @@ Phase 4B:
   That control has no attribute for its clock format — only `value`, `min`, `max` and `step` — so
   it was drawn in whatever system the browser's language settings imply, and "14:00" typed as
   "2:00" was a two-hour error nothing here could see. `src/components/DateTimeField.tsx` replaces
-  it with five selects (DD, MM, YYYY, HH, mm) that have no locale to inherit, submitted under
-  `${name}__day` and so on and re-assembled server-side by `readDateTimeField`. The task **grid**
-  keeps one compact field instead — five selects do not fit a 62-pixel cell — reading
-  `DD/MM/YYYY HH:mm`, which no browser locale reorders.
+  it with one `DD/MM/YYYY HH:mm` text stamp — a shape no locale reorders, that no clock converts,
+  and that `wallTextToIsoShape` parses straight back — plus a single popup: a month grid and a
+  24-hour time row whose hour (00–23) and minute (00–59) are dropdowns, not typing. The stamp is
+  server-rendered with its value, so the form still submits without JavaScript. The task **grid**
+  keeps one compact field instead — a popup does not fit a 62-pixel cell — reading
+  `DD/MM/YYYY HH:mm`; its 📅 popover carries the same hour/minute dropdowns, and the reminder
+  column is now the choices dropdown the edit form offers, so due and reminder are picked in
+  the row like every other cell. The grid's popover portals to `document.body` and hangs fixed
+  under its button: AG Grid clips everything that leaves a cell, so rendered inside the grid it
+  was cut off — and unclickable — below the row's bottom edge. It also re-measures its button on
+  every scroll or resize and follows it: AG Grid scrolls the focused cell into view right after
+  the calendar click, which would otherwise yank the popover away mid-interaction.
 - **Two traps found while building the picker.** `new Date("2026-12-14T09:00")` reads a
   `datetime-local` string as the _server's_ local time, so a pre-filled form would have come back
   shifted by the server's offset from the reader's; `wallParts` now reads such a string field by
   field, anchored so a real ISO instant is still converted. And JavaScript reads **31 February as
-  3 March** rather than failing, which the selects make reachable — impossible dates are now
+  3 March** rather than failing, which a typed stamp makes reachable — impossible dates are now
   rejected outright.
 - **Date and time are rendered by one module.** `src/lib/dateFormat.ts` replaced eight divergent
   private copies of `formatInstant`; some printed the year and some did not, and the calendar page

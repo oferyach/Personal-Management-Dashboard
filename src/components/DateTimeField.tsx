@@ -15,8 +15,8 @@ import { wallParts } from "@/lib/dateFormat";
  * `DD/MM/YYYY` everywhere, so the control is drawn here instead. The field is a text
  * input holding `DD/MM/YYYY HH:mm` — a shape no locale reorders and no clock converts,
  * and exactly what `wallTextToIsoShape` (localInput.ts) parses back — and the calendar
- * button opens a month grid with a 24-hour time row. One popup for the whole date and
- * time, never separate dropdowns for day, month, year and time.
+ * button opens a month grid with a 24-hour time row of hour and minute dropdowns. One
+ * popup for the whole date and time, never separate day, month and year dropdowns.
  *
  * The text input is controlled and typeable, and server-rendered with its value, so the
  * form still submits with JavaScript disabled (spec §4); the popup is the enhancement on
@@ -37,8 +37,10 @@ const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 
-const clamp = (n: number, low: number, high: number): number =>
-  Number.isNaN(n) ? low : Math.max(low, Math.min(high, Math.round(n)));
+/** The 24-hour options the time row's hour dropdown offers. */
+const HOURS = Array.from({ length: 24 }, (_, i) => pad(i));
+/** The 00-59 options the time row's minute dropdown offers. */
+const MINUTES = Array.from({ length: 60 }, (_, i) => pad(i));
 
 /** Parses the field's own `DD/MM/YYYY HH:mm` shape; null when it is not that. */
 function parseWall(text: string): Wall | null {
@@ -118,10 +120,6 @@ export function DateTimeField({
   // read; the two are kept in step by `applyWall` and by the input's own change handler.
   const [text, setText] = useState(() => stampOf(value, timeZone));
   const [cursor, setCursor] = useState(() => new Date(wall.year, wall.month - 1, 1));
-  // Digits the reader is mid-way through typing in the time row, kept separate from the
-  // committed clock so a half-typed hour is not reformatted under them.
-  const [hourDraft, setHourDraft] = useState<string | null>(null);
-  const [minuteDraft, setMinuteDraft] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   // The one way the value changes: set the structured clock and the visible stamp
@@ -268,35 +266,35 @@ export function DateTimeField({
           <div className="mt-2 flex items-center justify-between gap-2 border-t pt-2">
             <span className="text-muted-foreground text-xs">Time (24h)</span>
             <span className="flex items-center gap-1">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={2}
-                value={hourDraft ?? pad(wall.hour)}
+              <select
+                value={pad(wall.hour)}
                 aria-label="Hour (24-hour)"
-                onChange={(event) => {
-                  const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 2);
-                  setHourDraft(digits);
-                  if (digits !== "") applyWall({ ...wall, hour: clamp(Number(digits), 0, 23) });
-                }}
-                onBlur={() => setHourDraft(null)}
-                className="border-border bg-background w-11 rounded-md border px-1 py-0.5 text-center text-xs"
-              />
+                onChange={(event) =>
+                  applyWall({ ...wall, hour: Number(event.currentTarget.value) })
+                }
+                className="border-border bg-background w-14 rounded-md border px-1 py-0.5 text-center text-xs"
+              >
+                {HOURS.map((hour) => (
+                  <option key={hour} value={hour}>
+                    {hour}
+                  </option>
+                ))}
+              </select>
               <span className="text-xs">:</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={2}
-                value={minuteDraft ?? pad(wall.minute)}
+              <select
+                value={pad(wall.minute)}
                 aria-label="Minute"
-                onChange={(event) => {
-                  const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 2);
-                  setMinuteDraft(digits);
-                  if (digits !== "") applyWall({ ...wall, minute: clamp(Number(digits), 0, 59) });
-                }}
-                onBlur={() => setMinuteDraft(null)}
-                className="border-border bg-background w-11 rounded-md border px-1 py-0.5 text-center text-xs"
-              />
+                onChange={(event) =>
+                  applyWall({ ...wall, minute: Number(event.currentTarget.value) })
+                }
+                className="border-border bg-background w-14 rounded-md border px-1 py-0.5 text-center text-xs"
+              >
+                {MINUTES.map((minute) => (
+                  <option key={minute} value={minute}>
+                    {minute}
+                  </option>
+                ))}
+              </select>
             </span>
           </div>
 

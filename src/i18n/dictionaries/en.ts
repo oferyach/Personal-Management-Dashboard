@@ -509,6 +509,8 @@ export const en: Dictionary = {
         "This is the sign-in page. Nothing else in the app is reachable without an account.",
       email: "Email",
       password: "Password",
+      showPassword: "Show password",
+      hidePassword: "Hide password",
       submit: "Sign in",
       signingIn: "Signing in…",
       reasons: {

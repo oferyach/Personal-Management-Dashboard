@@ -36,9 +36,51 @@ function messageFor(
   }
 }
 
+/** Minimal inline eye icons — no icon library dependency. */
+function EyeIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+function EyeOffIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+      <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+      <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+      <line x1="2" y1="2" x2="22" y2="22" />
+    </svg>
+  );
+}
+
 export function LoginForm({ copy }: { copy: LoginCopy }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<{ text: string; machineCode: string } | null>(null);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -104,14 +146,26 @@ export function LoginForm({ copy }: { copy: LoginCopy }) {
         <label htmlFor="password" className="text-muted-foreground block text-sm">
           {copy.password}
         </label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          required
-          autoComplete="current-password"
-          className="border-border bg-background mt-1 w-full rounded-(--radius-card) border px-3 py-2 text-sm"
-        />
+        <div className="relative mt-1">
+          <input
+            id="password"
+            name="password"
+            type={showPassword ? "text" : "password"}
+            required
+            autoComplete="current-password"
+            className="border-border bg-background w-full rounded-(--radius-card) border px-3 py-2 pe-10 text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((shown) => !shown)}
+            aria-pressed={showPassword}
+            aria-label={showPassword ? copy.hidePassword : copy.showPassword}
+            title={showPassword ? copy.hidePassword : copy.showPassword}
+            className="text-muted-foreground hover:text-foreground absolute end-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded"
+          >
+            {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+          </button>
+        </div>
       </div>
 
       {error ? (
