@@ -65,6 +65,7 @@ uncommitted), with **4E — derived representations** next.
 11. **Phase 4G — asset console UI** (implemented, uncommitted).
 12. **Asset → project links** (implemented, uncommitted).
 13. **Phase 3 — background jobs, reminders and notifications** (implemented, uncommitted).
+14. **Due-date calendar popover — theme and dismissal** (implemented, uncommitted). The tasks-grid popover now portals onto the shell theme root so it follows the in-app theme, and Escape or an outside click closes it, matching the other date popups.
 
 ## Current implementation stage
 

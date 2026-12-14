@@ -13,7 +13,14 @@ import { AgGridReact } from "ag-grid-react";
 import type { CustomCellRendererProps } from "ag-grid-react";
 import { AllCommunityModule, themeQuartz } from "ag-grid-community";
 import type { ColDef } from "ag-grid-community";
-import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+  type Ref,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { SubmitButton } from "@/components/forms";
@@ -304,10 +311,13 @@ function placeAnchor(rect: DOMRect): { top: number; right: number } {
  * the server. The time row is the same one the field's own popup offers:
  * constrained values are picked from dropdowns, never typed.
  *
- * The popover renders through a portal on `document.body`, fixed to the
- * viewport: AG Grid clips everything that leaves a cell, so a popover living
- * inside the grid would be cut off - and unclickable - by the grid's scroll
- * viewports as soon as it reached past the row.
+ * The popover renders through a portal, fixed to the viewport: AG Grid clips
+ * everything that leaves a cell, so a popover living inside the grid would be
+ * cut off - and unclickable - by the grid's scroll viewports as soon as it
+ * reached past the row. The portal target is the app shell's `.pmd-theme-root`
+ * rather than `document.body`, because the theme tokens and `color-scheme`
+ * live on that element: portalled to the body, the popover would fall back to
+ * the OS color preference instead of following the in-app theme.
  */
 function DuePopover({
   cursor,
@@ -317,6 +327,7 @@ function DuePopover({
   onTime,
   monthLabel,
   style,
+  rootRef,
 }: {
   cursor: Date;
   onCursor: (next: Date) => void;
@@ -325,6 +336,8 @@ function DuePopover({
   onTime: (next: { hour: number; minute: number }) => void;
   monthLabel: string;
   style?: CSSProperties;
+  /** The popover's own root, so its controls do not count as an outside click. */
+  rootRef: Ref<HTMLDivElement>;
 }) {
   const daysInMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
   const dayButtons: ReactElement[] = [];
@@ -342,6 +355,7 @@ function DuePopover({
   }
   return (
     <div
+      ref={rootRef}
       className="task-due-popover bg-background fixed z-50 w-56 rounded-lg border p-2 shadow-sm"
       style={style}
       role="dialog"
@@ -417,6 +431,10 @@ function dueCell(label: string, calendarLabel: string) {
       return stamp === null ? new Date() : new Date(stamp.year, stamp.month - 1, stamp.day);
     });
     const buttonRef = useRef<HTMLButtonElement>(null);
+    // The cell wrapper and the portaled popover both count as inside, so the
+    // controls there do not dismiss the popover as an outside click.
+    const cellRef = useRef<HTMLDivElement>(null);
+    const popoverRef = useRef<HTMLDivElement>(null);
     // Where the portaled popover hangs, in viewport coordinates, measured from
     // the button when it opens.
     const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
@@ -438,6 +456,28 @@ function dueCell(label: string, calendarLabel: string) {
       return () => {
         window.removeEventListener("scroll", reposition, true);
         window.removeEventListener("resize", reposition);
+      };
+    }, [open]);
+    // Escape and a click outside both close the popover, so it can never trap
+    // the reader - the same contract the `DateTimeField` popup keeps. The cell
+    // wrapper and the portaled popover count as inside, so the calendar
+    // button's own mousedown does not close it before its click toggles it.
+    useEffect(() => {
+      if (!open) return;
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") setOpen(false);
+      };
+      const onDown = (event: MouseEvent) => {
+        const target = event.target as Node;
+        if (cellRef.current !== null && cellRef.current.contains(target)) return;
+        if (popoverRef.current !== null && popoverRef.current.contains(target)) return;
+        setOpen(false);
+      };
+      document.addEventListener("keydown", onKey);
+      document.addEventListener("mousedown", onDown);
+      return () => {
+        document.removeEventListener("keydown", onKey);
+        document.removeEventListener("mousedown", onDown);
       };
     }, [open]);
     if (!data) return null;
@@ -479,7 +519,7 @@ function dueCell(label: string, calendarLabel: string) {
       setValue(`${date} ${pad(next.hour)}:${pad(next.minute)}`);
     };
     return (
-      <div className="relative flex w-full items-center gap-1">
+      <div ref={cellRef} className="relative flex w-full items-center gap-1">
         <label className="sr-only" htmlFor={`task-field-${data.id}-due`}>
           {label}
         </label>
@@ -526,8 +566,11 @@ function dueCell(label: string, calendarLabel: string) {
                 onTime={changeTime}
                 monthLabel={monthLabel}
                 style={{ top: anchor.top, right: anchor.right }}
+                rootRef={popoverRef}
               />,
-              document.body,
+              // The theme root carries the theme tokens and `color-scheme`;
+              // the body is only the fallback.
+              document.querySelector<HTMLElement>(".pmd-theme-root") ?? document.body,
             )
           : null}
       </div>
